@@ -9,7 +9,7 @@ QuantRS2-Circuit is the comprehensive quantum circuit construction and optimizat
 ## Version 0.2.1 (2026-08-30)
 
 - **QASM3 `const`-expression register sizes**: `qubit[n]` / `bit[n]` declarations now resolve `n` from a previously declared `const` expression (literals including `pi`/`tau`/`euler`, variable lookups, full binary/unary/function arithmetic) instead of only integer literals.
-- SciRS2 upgraded to v0.6.5.
+- SciRS2 upgraded to v0.6.6.
 
 ## Version 0.2.0 (2026-06-06)
 

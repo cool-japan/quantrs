@@ -24,7 +24,7 @@ use scirs2_numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyAr
 use std::collections::HashMap;
 
 /// Zero-Noise Extrapolation configuration
-#[pyclass(name = "ZNEConfig")]
+#[pyclass(name = "ZNEConfig", from_py_object)]
 #[derive(Clone)]
 pub struct PyZNEConfig {
     inner: ZNEConfig,

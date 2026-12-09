@@ -11,7 +11,7 @@ QuantRS2-Tytan is a comprehensive, high-performance quantum annealing library fo
 Released: 2026-08-30
 
 - **GPU benchmark honesty**: removed fabricated GPU specs (`8192 MB`/`64 CU`/`1500 MHz`) and a fake `1 ms` latency figure; benchmarking now reports the stub backend's real (zeroed) `DeviceInfo` and real measured kernel latency.
-- SciRS2 upgraded to v0.6.5.
+- SciRS2 upgraded to v0.6.6.
 
 ## Version 0.2.0
 

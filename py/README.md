@@ -11,7 +11,7 @@ QuantRS2-Py provides Python bindings for the [QuantRS2](https://github.com/cool-
 Released: 2026-08-30
 
 - **`PyStateTomography` `PyDict` conversion fix**: corrected an incorrect `downcast` to `cast` in `measurement.rs`.
-- pyo3 upgraded to v0.29.0; SciRS2 upgraded to v0.6.5.
+- pyo3 upgraded to v0.30.1 (minimum Python is now 3.9, abi3-py39); SciRS2 upgraded to v0.6.6.
 
 ## Version 0.2.0
 
@@ -340,7 +340,7 @@ QuantRS2-Py v0.2.1 delivers exceptional performance for production quantum compu
 ## Requirements
 
 ### Basic Requirements
-- Python 3.8 or higher
+- Python 3.9 or higher
 - NumPy >= 1.20.0
 - Matplotlib >= 3.3.0 (for visualization)
 - IPython >= 7.0.0 (for interactive features)

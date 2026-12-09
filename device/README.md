@@ -9,7 +9,7 @@ QuantRS2-Device is the comprehensive quantum hardware abstraction layer of the [
 ## Version 0.2.1 (2026-08-30)
 
 - **Photonic CV gate-sequence optimization**: `optimize()` now coalesces adjacent same-mode `PhaseRotation` and `Displacement` operations, with identity removal.
-- SciRS2 upgraded to v0.6.5; `oxicuda` 0.5.5 added for GPU acceleration (pure-Rust CUDA replacement, no CUDA Toolkit needed at build time).
+- SciRS2 upgraded to v0.6.6; `oxicuda` 0.5.5 added for GPU acceleration (pure-Rust CUDA replacement, no CUDA Toolkit needed at build time).
 
 ## Version 0.2.0 (2026-06-06)
 

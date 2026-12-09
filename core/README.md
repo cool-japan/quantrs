@@ -12,7 +12,7 @@ QuantRS2-Core is the foundational library of the [QuantRS2](https://github.com/c
 - **Platform capability detection**: `detect_platform_capabilities`/`detect_simd_capabilities` now wire in `scirs2_core::simd_ops::PlatformCapabilities::detect()`, with runtime AVX2/AVX512/NEON probing.
 - **Batch gate execution performance**: `apply_gate_sequence_batch` caches compiled matrices for fixed (non-parameterized) gates per-sequence.
 - **wgpu 30 compatibility fix** in `gpu/specialized_kernels.rs`.
-- SciRS2 upgraded to v0.6.5.
+- SciRS2 upgraded to v0.6.6.
 
 ## Version 0.2.0 PRODUCTION READY (2026-06-06)
 

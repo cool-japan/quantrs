@@ -41,7 +41,7 @@ use scirs2_numpy::{PyArray2, PyReadonlyArray2};
 use std::time::{Duration, SystemTime};
 
 /// Python wrapper for QubitId
-#[pyclass(name = "QubitId")]
+#[pyclass(name = "QubitId", from_py_object)]
 #[derive(Clone)]
 pub struct PyQubitId {
     pub inner: QubitId,
@@ -732,7 +732,7 @@ impl PyRealtimeMonitor {
 }
 
 /// Python wrapper for monitoring configuration
-#[pyclass(name = "MonitoringConfig")]
+#[pyclass(name = "MonitoringConfig", from_py_object)]
 #[derive(Clone)]
 pub struct PyMonitoringConfig {
     pub inner: MonitoringConfig,

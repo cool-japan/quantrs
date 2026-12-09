@@ -20,7 +20,7 @@ use quantrs2_tytan::{
 };
 
 /// Python wrapper for sample result
-#[pyclass]
+#[pyclass(from_py_object)]
 #[derive(Clone)]
 pub struct PySampleResult {
     #[pyo3(get)]

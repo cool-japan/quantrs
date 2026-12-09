@@ -10,12 +10,11 @@ authors = [
     {name = "COOLJAPAN OU (Team KitaSan) ", email = "contact@cooljapan.tech"}
 ]
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.9"
 license = {text = "Apache-2.0"}
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.8",
     "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -76,7 +75,7 @@ binding = "pyo3"
 include = ["LICENSE*", "README.md", "python/quantrs2/*.pyi", "python/quantrs2/py.typed"]
 # Make compatible with multiple Python versions
 abi3 = true
-abi3-py38 = true
+abi3-py39 = true
 # Set this to work with maturin development
 manifest-path = "Cargo.toml"
 # Set the correct module name to match the Python import
@@ -84,7 +83,7 @@ module-name = "quantrs2"
 
 [tool.black]
 line-length = 88
-target-version = ["py38"]
+target-version = ["py39"]
 include = '\.pyi?$'
 
 [tool.isort]

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.2] - Unreleased
 
+- SciRS2 0.6.6; PyO3 0.30 migration (Python bindings now `abi3-py39`, minimum Python 3.9).
+
 ## [0.2.1] - 2026-08-30
 
 ### Added

@@ -186,7 +186,7 @@ impl PyPulseShape {
 }
 
 /// Python wrapper for channel types
-#[pyclass(name = "Channel")]
+#[pyclass(name = "Channel", from_py_object)]
 #[derive(Clone)]
 pub struct PyChannel {
     inner: ChannelType,
@@ -317,7 +317,7 @@ impl PyPulseSchedule {
 }
 
 /// Python wrapper for pulse calibration
-#[pyclass(name = "PulseCalibration")]
+#[pyclass(name = "PulseCalibration", from_py_object)]
 #[derive(Clone)]
 pub struct PyPulseCalibration {
     inner: PulseCalibration,

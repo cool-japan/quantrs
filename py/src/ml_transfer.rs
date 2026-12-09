@@ -11,7 +11,7 @@ use quantrs2_ml::transfer::{PretrainedModel, QuantumTransferLearning, TransferSt
 use quantrs2_ml::autodiff::optimizers::Optimizer;
 
 /// Python wrapper for transfer learning strategies
-#[pyclass]
+#[pyclass(from_py_object)]
 #[derive(Clone)]
 pub enum PyTransferStrategy {
     /// Fine-tune the last n layers
