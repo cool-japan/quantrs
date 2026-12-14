@@ -10,7 +10,7 @@ Add QuantRS2-Anneal to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-quantrs2-anneal = "0.1"
+quantrs2-anneal = "0.2.3"
 ```
 
 ### With Cloud Features
@@ -19,7 +19,7 @@ For cloud quantum hardware access:
 
 ```toml
 [dependencies]
-quantrs2-anneal = { version = "0.1", features = ["dwave", "braket", "fujitsu"] }
+quantrs2-anneal = { version = "0.2.3", features = ["dwave", "braket", "fujitsu"] }
 ```
 
 ### Build and Test

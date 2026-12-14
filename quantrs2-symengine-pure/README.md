@@ -37,7 +37,7 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-quantrs2-symengine-pure = "0.2.2"
+quantrs2-symengine-pure = "0.2.3"
 ```
 
 ## Quick Start

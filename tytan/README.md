@@ -87,10 +87,10 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-quantrs2-tytan = "0.2.2"
+quantrs2-tytan = "0.2.3"
 
 # Optional features
-# quantrs2-tytan = { version = "0.2.2", features = ["gpu", "dwave", "scirs"] }
+# quantrs2-tytan = { version = "0.2.3", features = ["gpu", "dwave", "scirs"] }
 ```
 
 ### Basic Example

@@ -77,9 +77,9 @@ First, add QuantRS2 to your project:
 
 ```toml
 [dependencies]
-quantrs2-core = "0.2.2"
-quantrs2-circuit = "0.2.2"
-quantrs2-sim = "0.2.2"
+quantrs2-core = "0.2.3"
+quantrs2-circuit = "0.2.3"
+quantrs2-sim = "0.2.3"
 ```
 
 ### Creating a Bell State
@@ -315,8 +315,8 @@ To use these features, add them to your dependencies:
 
 ```toml
 [dependencies]
-quantrs2-sim = { version = "0.2.2", features = ["parallel", "gpu"] }
-quantrs2-device = { version = "0.2.2", features = ["ibm"] }
+quantrs2-sim = { version = "0.2.3", features = ["parallel", "gpu"] }
+quantrs2-device = { version = "0.2.3", features = ["ibm"] }
 ```
 
 ### GPU Acceleration
@@ -325,7 +325,7 @@ The `gpu` feature enables GPU-accelerated quantum simulation using WGPU:
 
 ```toml
 [dependencies]
-quantrs2-sim = { version = "0.2.2", features = ["gpu"] }
+quantrs2-sim = { version = "0.2.3", features = ["gpu"] }
 ```
 
 This requires a WGPU-compatible GPU (most modern GPUs). The GPU acceleration implementation uses compute shaders to parallelize quantum operations, providing significant speedup for large qubit counts.
@@ -370,7 +370,7 @@ The `ibm` feature enables connection to IBM Quantum hardware:
 
 ```toml
 [dependencies]
-quantrs2-device = { version = "0.2.2", features = ["ibm"] }
+quantrs2-device = { version = "0.2.3", features = ["ibm"] }
 ```
 
 To use IBM Quantum, you'll need an IBM Quantum account and API token. Use the token to authenticate:
@@ -396,7 +396,7 @@ The `dwave` feature enables symbolic problem formulation for quantum annealing:
 
 ```toml
 [dependencies]
-quantrs2-tytan = { version = "0.2.2", features = ["dwave"] }
+quantrs2-tytan = { version = "0.2.3", features = ["dwave"] }
 ```
 
 QuantRS2 uses a **Pure Rust** symbolic computation engine (`quantrs2-symengine-pure`), eliminating all C/C++ dependencies for symbolic math operations. No external library installation required.

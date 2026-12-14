@@ -264,7 +264,7 @@ let result = qaoa.optimize_with(optimizer)?;
 
 ```toml
 [dependencies]
-quantrs2 = { version = "0.1.2", features = ["full"] }
+quantrs2 = { version = "0.2.3", features = ["full"] }
 
 # SciRS2 will automatically use:
 # - SIMD (AVX2, AVX-512, NEON)

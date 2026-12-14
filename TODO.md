@@ -1,6 +1,8 @@
 # QuantRS2 Roadmap
 
-## Current Version: 0.2.2
+## Current Version: 0.2.3
+
+## v0.2.3 (in progress, branch: 0.2.3)
 
 ## v0.2.2 (released 2026-12-14)
 
@@ -25,10 +27,11 @@
 - [ ] **`quantrs2-device` features** — does not compile without its default `scheduling`/`scirs2`/`security` features (the facade, py and examples now enable them explicitly); its `security` feature enables `aes-gcm`/`x25519-dalek`, which no code uses.
 - [ ] **Pure Rust default build of `quantrs2-tytan`** — tytan depends on `reqwest` unconditionally (the `sampler::hardware` clients), and reqwest's `rustls` feature uses the `aws-lc-rs` crypto provider, so tytan's default build compiles C (`aws-lc-sys`). Making the HTTP clients an off-by-default feature changes the default API, so it belongs in a minor release. (`quantrs2-device` and `quantrs2-anneal` use reqwest only behind their off-by-default cloud features.)
 - [ ] **Leftover macOS link directives** — `sim/build.rs` links the Accelerate framework and `libc++`, `core/build.rs` links `libc++`, and the `circuit`/`tytan`/`examples` build scripts set `CXXFLAGS`; nothing calls into them since the C SymEngine/OpenBLAS dependencies were removed.
-- [ ] **Unused dependencies** — cargo-machete reports unused dependencies in core, circuit, ml, tytan, device, py and examples; `py/wasm/` has a Cargo.toml but no sources.
+- [ ] **Unused dependencies** — cargo-machete reports unused dependencies in core, circuit, ml, tytan, device, py and examples; `py/wasm/` has a Cargo.toml but no sources, and the `npm-publish.yml` workflow, which builds it with wasm-pack on every release tag, has failed on each one since at least v0.1.3 (`failed to parse manifest at py/wasm/Cargo.toml`: it inherits `version.workspace` without being a workspace member).
 - [ ] **Slow tests** — `ml/tests/qml_core_regression.rs` (minutes in debug builds under load) and `circuit` `solovay_kitaev` tests (~100 s).
 - [ ] **Dependencies** — unmaintained dependencies (chrono, chrono-tz, ttf-parser, unsafe-libyaml) are ignored in `deny.toml` with reasons; 58 dependencies have newer (some major) releases not taken in 0.2.2.
 - [ ] **`quantrs2_sim::telemetry::benchmark_telemetry`** — writes its export to `./test_telemetry_export` in the caller's working directory, so the `sim` test that calls it writes into the source tree; the 1.2 MB `sim/test_telemetry_export/telemetry.json` it produced is tracked in git and shipped in the `quantrs2-sim` package. Export to a directory under `std::env::temp_dir()` instead and remove the tracked file.
+- [ ] **Stale `Recent Updates` sections in crate docs** — the `Recent Updates (vX.Y.Z)` sections of the `lib.rs` crate docs (`quantrs2`, `anneal`, `circuit`, `device`, `ml`, `py`, `tytan`) get a new version heading each cycle, but their bullets still describe 0.1.x work (e.g. "SciRS2 v0.5.0", "119+ tests"); rewrite them from the CHANGELOG or drop them.
 - [ ] **Leftover files in published packages** — `anneal/src/comprehensive_integration_testing.rs.backup`, the `*.rs.disabled` / `*.rs.ignore` tests and benches of `device`, `ml` and `tytan`, and the `test_*.py` scripts at the top of `core` are packaged; add `exclude` (or `include`) lists. Not packaged but tracked in git: the compiled `examples/src/bin/ultrathink_simple_demo` (Mach-O executable) and `py/.coverage`.
 
 ## v0.2.1 (released 2026-08-30)
