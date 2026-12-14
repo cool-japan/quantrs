@@ -621,7 +621,7 @@ impl ZXOptimizer {
     /// The circuit is converted to a ZX diagram, simplified by the rewrite rules
     /// to convergence, and extracted back to a circuit.  Because circuit
     /// extraction from an arbitrary entangled diagram is out of scope (see
-    /// [`zx_to_circuit`](Self::zx_to_circuit)), the extraction step returns an
+    /// `zx_to_circuit`), the extraction step returns an
     /// honest error for diagrams that retain entangling structure (e.g. those
     /// containing CNOTs).  The `optimization_stats` on the returned result
     /// always reflect the *real* diagram-level simplification (node/T-count

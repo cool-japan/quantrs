@@ -7,7 +7,7 @@ rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
 keywords = ["quantum", "computing", "simulator", "annealing", "gate"]
-categories = ["science", "simulation"]
+categories = ["science::quantum-computing", "simulation"]
 description = "Comprehensive Rust quantum computing framework - unified entry point for quantum simulation, algorithm development, and hardware interaction"
 readme = "README.md"
 documentation = "https://docs.rs/quantrs2"
@@ -18,7 +18,7 @@ quantrs2-core = { workspace = true }
 quantrs2-circuit = { workspace = true, optional = true }
 quantrs2-sim = { workspace = true, optional = true }
 quantrs2-anneal = { workspace = true, optional = true }
-quantrs2-device = { workspace = true, optional = true }
+quantrs2-device = { workspace = true, optional = true, features = ["scheduling", "scirs2", "security"] }
 quantrs2-ml = { workspace = true, optional = true }
 quantrs2-tytan = { workspace = true, optional = true }
 # Symbolic computation - Pure Rust (SciRS2 POLICY: No C/C++ dependencies)
@@ -56,7 +56,7 @@ scirs2-core = { workspace = true }
 
 [build-dependencies]
 chrono = { workspace = true }
-rustc_version = "0.4"
+rustc_version = { workspace = true }
 
 [package.metadata.docs.rs]
 all-features = true

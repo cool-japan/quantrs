@@ -4,6 +4,7 @@
 
 use crate::error::{Result, SimulatorError};
 
+use super::limits::MAX_STIM_OBSERVABLES;
 use super::types::{
     ErrorType, MeasurementBasis, PauliTarget, PauliType, SingleQubitGateType, StimCircuit,
     StimInstruction, TwoQubitGateType,
@@ -58,7 +59,9 @@ pub(super) fn parse_instruction(line: &str) -> Result<StimInstruction> {
         "ELSE_CORRELATED_ERROR" => parse_else_correlated_error(&parts),
         "SHIFT_COORDS" => parse_shift_coords(&parts),
         "QUBIT_COORDS" => parse_qubit_coords(&parts),
-        "REPEAT" => parse_repeat(&parts),
+        "REPEAT" => Err(SimulatorError::InvalidOperation(
+            "REPEAT must open a block: expected `REPEAT <count> {`".to_string(),
+        )),
         _ => Err(SimulatorError::InvalidOperation(format!(
             "Unknown instruction: {}",
             instruction_name
@@ -166,6 +169,56 @@ fn parse_parameters(instruction: &str) -> Result<Vec<f64>> {
         })
         .collect::<Result<Vec<_>>>()
 }
+/// Slack allowed when checking that channel probabilities sum to at most 1,
+/// so that e.g. `0.1 + 0.2 + 0.7` is not rejected for rounding.
+const PROBABILITY_SUM_TOLERANCE: f64 = 1e-9;
+/// Parse a probability parameter (e.g. `X_ERROR(0.01)`), which must lie in
+/// `[0, 1]`: the executor samples it with `random_bool`, which panics on
+/// anything else.
+fn parse_probability(instruction: &str) -> Result<f64> {
+    let probability = parse_parameter(instruction)?;
+    validate_probability(probability)?;
+    Ok(probability)
+}
+fn validate_probability(probability: f64) -> Result<()> {
+    // NaN is not contained in any range.
+    if (0.0..=1.0).contains(&probability) {
+        Ok(())
+    } else {
+        Err(SimulatorError::InvalidOperation(format!(
+            "Invalid probability {}: must be between 0 and 1",
+            probability
+        )))
+    }
+}
+/// Validate Pauli channel probabilities: each in `[0, 1]`, summing to at most 1.
+fn validate_channel_probabilities(probabilities: &[f64]) -> Result<()> {
+    for &probability in probabilities {
+        validate_probability(probability)?;
+    }
+    let total: f64 = probabilities.iter().sum();
+    if total > 1.0 + PROBABILITY_SUM_TOLERANCE {
+        return Err(SimulatorError::InvalidOperation(format!(
+            "Pauli channel probabilities sum to {}, more than 1",
+            total
+        )));
+    }
+    Ok(())
+}
+/// Parse a non-negative integer parameter (e.g. `OBSERVABLE_INCLUDE(3)`).
+///
+/// Values beyond `usize::MAX` saturate; callers bound the result.
+fn parse_index_parameter(instruction: &str) -> Result<usize> {
+    let value = parse_parameter(instruction)?;
+    if value.is_finite() && value >= 0.0 && value.fract() == 0.0 {
+        Ok(value as usize)
+    } else {
+        Err(SimulatorError::InvalidOperation(format!(
+            "Invalid index {}: must be a non-negative integer",
+            value
+        )))
+    }
+}
 fn parse_detector(parts: &[&str]) -> Result<StimInstruction> {
     let mut coordinates = Vec::new();
     let mut record_targets = Vec::new();
@@ -193,7 +246,13 @@ fn parse_observable_include(parts: &[&str]) -> Result<StimInstruction> {
             "OBSERVABLE_INCLUDE requires index".to_string(),
         ));
     }
-    let observable_index = parse_parameter(parts[0])? as usize;
+    let observable_index = parse_index_parameter(parts[0])?;
+    if observable_index >= MAX_STIM_OBSERVABLES {
+        return Err(SimulatorError::InvalidOperation(format!(
+            "Observable index {} must be below {}",
+            observable_index, MAX_STIM_OBSERVABLES
+        )));
+    }
     let mut record_targets = Vec::new();
     for part in parts.iter().skip(1) {
         if part.starts_with("rec[") {
@@ -231,7 +290,7 @@ fn parse_depolarize1(parts: &[&str]) -> Result<StimInstruction> {
             "DEPOLARIZE1 requires probability".to_string(),
         ));
     }
-    let probability = parse_parameter(parts[0])?;
+    let probability = parse_probability(parts[0])?;
     let qubits = parts[1..]
         .iter()
         .map(|s| {
@@ -251,7 +310,7 @@ fn parse_depolarize2(parts: &[&str]) -> Result<StimInstruction> {
             "DEPOLARIZE2 requires probability".to_string(),
         ));
     }
-    let probability = parse_parameter(parts[0])?;
+    let probability = parse_probability(parts[0])?;
     let qubits: Vec<usize> = parts[1..]
         .iter()
         .map(|s| {
@@ -277,7 +336,7 @@ fn parse_error(parts: &[&str], error_type: ErrorType) -> Result<StimInstruction>
             "Error instruction requires probability".to_string(),
         ));
     }
-    let probability = parse_parameter(parts[0])?;
+    let probability = parse_probability(parts[0])?;
     let qubits = parts[1..]
         .iter()
         .map(|s| {
@@ -313,6 +372,7 @@ fn parse_pauli_channel_1(parts: &[&str]) -> Result<StimInstruction> {
             "PAULI_CHANNEL_1 requires 3 parameters (px, py, pz)".to_string(),
         ));
     }
+    validate_channel_probabilities(&params)?;
     let qubits = parts[1..]
         .iter()
         .map(|s| {
@@ -340,6 +400,7 @@ fn parse_pauli_channel_2(parts: &[&str]) -> Result<StimInstruction> {
             "PAULI_CHANNEL_2 requires 15 parameters".to_string(),
         ));
     }
+    validate_channel_probabilities(&probabilities)?;
     let qubits: Vec<usize> = parts[1..]
         .iter()
         .map(|s| {
@@ -365,7 +426,7 @@ fn parse_correlated_error(parts: &[&str]) -> Result<StimInstruction> {
             "CORRELATED_ERROR requires probability".to_string(),
         ));
     }
-    let probability = parse_parameter(parts[0])?;
+    let probability = parse_probability(parts[0])?;
     let mut targets = Vec::new();
     for part in parts.iter().skip(1) {
         let pauli_char = part
@@ -400,7 +461,7 @@ fn parse_else_correlated_error(parts: &[&str]) -> Result<StimInstruction> {
             "ELSE_CORRELATED_ERROR requires probability".to_string(),
         ));
     }
-    let probability = parse_parameter(parts[0])?;
+    let probability = parse_probability(parts[0])?;
     let mut targets = Vec::new();
     for part in parts.iter().skip(1) {
         let pauli_char = part
@@ -446,6 +507,7 @@ fn parse_qubit_coords(parts: &[&str]) -> Result<StimInstruction> {
             "QUBIT_COORDS requires qubit index".to_string(),
         ));
     }
+    // Metadata only: never executed, and not counted towards the qubits.
     let qubit = parse_parameter(parts[0])? as usize;
     let coordinates = parts[1..]
         .iter()
@@ -456,17 +518,25 @@ fn parse_qubit_coords(parts: &[&str]) -> Result<StimInstruction> {
         .collect::<Result<Vec<_>>>()?;
     Ok(StimInstruction::QubitCoords { qubit, coordinates })
 }
-fn parse_repeat(parts: &[&str]) -> Result<StimInstruction> {
-    // REPEAT blocks are handled at the `StimCircuit::from_str` level (multi-line).
-    // This fallback handles single-line `REPEAT N {}` with an empty body.
-    let count = parts
-        .get(1)
-        .and_then(|s| s.trim_end_matches('{').trim().parse::<usize>().ok())
-        .unwrap_or(1);
-    Ok(StimInstruction::Repeat {
-        count,
-        instructions: Vec::new(),
-    })
+/// Parse the header of a `REPEAT` block (the text before its `{`) and return
+/// the repetition count.
+pub(super) fn parse_repeat_header(header: &str) -> Result<usize> {
+    let parts: Vec<&str> = header.split_whitespace().collect();
+    match parts.as_slice() {
+        [keyword, count] if keyword.eq_ignore_ascii_case("REPEAT") => {
+            count.parse::<usize>().map_err(|_| {
+                SimulatorError::InvalidOperation(format!("Invalid REPEAT count: {}", count))
+            })
+        }
+        [keyword, ..] if keyword.eq_ignore_ascii_case("REPEAT") => {
+            Err(SimulatorError::InvalidOperation(
+                "REPEAT requires exactly one count: expected `REPEAT <count> {`".to_string(),
+            ))
+        }
+        _ => Err(SimulatorError::InvalidOperation(
+            "'{' must follow `REPEAT <count>`".to_string(),
+        )),
+    }
 }
 #[cfg(test)]
 mod tests {

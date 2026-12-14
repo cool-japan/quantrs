@@ -6,6 +6,16 @@
 
 QuantRS2-Py provides Python bindings for the [QuantRS2](https://github.com/cool-japan/quantrs) quantum computing framework, allowing Python users to access the high-performance Rust implementation with a user-friendly Python API.
 
+## Version 0.2.2
+
+Released: 2026-12-14
+
+- pyo3 upgraded to v0.30.1; the bindings are built against the `abi3-py39` stable ABI, so the minimum Python is now 3.9.
+- SciRS2 upgraded to v0.6.6.
+- **`__version__` fix**: the Python packages now report the release version instead of a stale `0.1.x` value.
+- **`max_wires` argument**: `execute_pennylane_circuit` and `execute_pennylane_circuit_dict` accept `max_wires=None` (the default, and the largest accepted value, is 32 wires on 64-bit platforms).
+- Hardened parsing of untrusted circuit input in the underlying Rust crates (QASM, Stim, PennyLane JSON): malformed or hostile input returns an error instead of crashing.
+
 ## Version 0.2.1
 
 Released: 2026-08-30
@@ -317,7 +327,7 @@ Default features: `ml`, `anneal`, `tytan`.
 
 ## Performance
 
-QuantRS2-Py v0.2.1 delivers exceptional performance for production quantum computing:
+QuantRS2-Py v0.2.2 delivers exceptional performance for production quantum computing:
 
 ### Simulation Capabilities
 - **Large-Scale Simulation**: Efficiently simulates 30+ qubits on standard hardware
@@ -340,7 +350,7 @@ QuantRS2-Py v0.2.1 delivers exceptional performance for production quantum compu
 ## Requirements
 
 ### Basic Requirements
-- Python 3.8 or higher
+- Python 3.9 or higher
 - NumPy >= 1.20.0
 - Matplotlib >= 3.3.0 (for visualization)
 - IPython >= 7.0.0 (for interactive features)

@@ -99,34 +99,34 @@ unwrap_used = "allow"
 ptr_eq = "allow"
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 authors = ["COOLJAPAN OU"]
 edition = "2021"
 rust-version = "1.86.0"
 repository = "https://github.com/cool-japan/quantrs"
 license = "Apache-2.0"
 keywords = ["quantum", "computing", "simulator", "annealing", "gate"]
-categories = ["science", "simulation"]
+categories = ["science::quantum-computing", "simulation"]
 
 [workspace.dependencies]
 # Core quantum computing dependencies
-quantrs2-core = { path = "core", version = "0.2.1" }
-quantrs2-circuit = { path = "circuit", version = "0.2.1" }
-quantrs2-sim = { path = "sim", version = "0.2.1" }
-quantrs2-anneal = { path = "anneal", version = "0.2.1" }
-quantrs2-device = { path = "device", version = "0.2.1", default-features = false }
-quantrs2-ml = { path = "ml", version = "0.2.1" }
-quantrs2-tytan = { path = "tytan", version = "0.2.1" }
+quantrs2-core = { path = "core", version = "0.2.2" }
+quantrs2-circuit = { path = "circuit", version = "0.2.2" }
+quantrs2-sim = { path = "sim", version = "0.2.2" }
+quantrs2-anneal = { path = "anneal", version = "0.2.2" }
+quantrs2-device = { path = "device", version = "0.2.2", default-features = false }
+quantrs2-ml = { path = "ml", version = "0.2.2" }
+quantrs2-tytan = { path = "tytan", version = "0.2.2" }
 
 # Symbolic computation - Pure Rust only (SciRS2 POLICY: No C/C++ dependencies)
 # quantrs2-symengine and quantrs2-symengine-sys removed - use pure Rust implementation
-quantrs2-symengine-pure = { path = "quantrs2-symengine-pure", version = "0.2.1" }
+quantrs2-symengine-pure = { path = "quantrs2-symengine-pure", version = "0.2.2" }
 
 # Pure Rust symbolic math dependencies (MIT licensed)
 egg = "0.11"
 num-bigint = "0.4"
 num-rational = "0.4"
-ordered-float = "5.3"
+ordered-float = "5.4"
 
 # Common math and linear algebra dependencies
 # num-complex = "0.4.6"         # REMOVED: Use scirs2_core::complex (SciRS2 POLICY)
@@ -145,7 +145,7 @@ approx = "0.5"                   # Test-only usage, acceptable
 # Essential SciRS2 dependencies for QuantRS2 - COMPREHENSIVE INTEGRATION
 # Status: Production Ready with SciRS2 foundation
 # Using scirs2 0.4.0 from crates.io
-scirs2-core = { version = "0.6.5", default-features = false, features = [
+scirs2-core = { version = "0.6.6", default-features = false, features = [
     "serialization",  # Complex<T> serde support
     "linalg",         # ndarray-linalg integration (solve, svd, eigh)
     "simd",           # SIMD acceleration
@@ -158,34 +158,34 @@ scirs2-core = { version = "0.6.5", default-features = false, features = [
 ] }
 
 # HIGHLY LIKELY REQUIRED SciRS2 crates
-scirs2-autograd = { version = "0.6.5", default-features = false }  # Primary source for ndarray types
-scirs2-linalg = { version = "0.6.5", default-features = false }
-scirs2-optimize = { version = "0.6.5", default-features = false }
-scirs2-special = { version = "0.6.5", default-features = false }
-scirs2-sparse = { version = "0.6.5", default-features = false }
-scirs2-fft = { version = "0.6.5", default-features = false, features = ["oxifft"] }
+scirs2-autograd = { version = "0.6.6", default-features = false }  # Primary source for ndarray types
+scirs2-linalg = { version = "0.6.6", default-features = false }
+scirs2-optimize = { version = "0.6.6", default-features = false }
+scirs2-special = { version = "0.6.6", default-features = false }
+scirs2-sparse = { version = "0.6.6", default-features = false }
+scirs2-fft = { version = "0.6.6", default-features = false, features = ["oxifft"] }
 
 # CONDITIONALLY REQUIRED SciRS2 crates
-scirs2-neural = { version = "0.6.5", default-features = false }
-scirs2-metrics = { version = "0.6.5", default-features = false }
-scirs2-stats = { version = "0.6.5", default-features = false }
-scirs2-cluster = { version = "0.6.5", default-features = false }
-scirs2-graph = { version = "0.6.5", default-features = false }
+scirs2-neural = { version = "0.6.6", default-features = false }
+scirs2-metrics = { version = "0.6.6", default-features = false }
+scirs2-stats = { version = "0.6.6", default-features = false }
+scirs2-cluster = { version = "0.6.6", default-features = false }
+scirs2-graph = { version = "0.6.6", default-features = false }
 
 # OptiRS integration for advanced optimization (VQE, QAOA) 
 optirs-core = { version = "0.3.2", default-features = false }
 
 # Performance and parallel computing
 # rayon = "1.10.0"               # REMOVED: Use scirs2_core::parallel_ops (SciRS2 POLICY)
-smallvec = { version = "1.15", features = ["const_generics"] }
+smallvec = { version = "1.16", features = ["const_generics"] }
 rustc-hash = "2.1"
-fastrand = "2.4.1"
+fastrand = "2.5.0"
 num_cpus = "1.17.0"
 dashmap = "6.2"
 half = { version = "2.7", features = ["num-traits"] }
 
 # Error handling
-thiserror = "2.0.18"
+thiserror = "2.0.21"
 
 # Random number generation
 # rand = "0.9.2"         # REMOVED: Use scirs2_core::random (SciRS2 POLICY)
@@ -197,15 +197,15 @@ thiserror = "2.0.18"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 oxicode = { version = "0.2.6", features = ["std", "derive", "serde"] }
-oxiarc-deflate = "0.4.1"   # Pure Rust DEFLATE/zlib (COOLJAPAN Policy: replaces flate2)
-oxiarc-lz4 = "0.4.1"      # Pure Rust LZ4 (COOLJAPAN Policy: replaces lz4 crate)
+oxiarc-deflate = "0.4.2"   # Pure Rust DEFLATE/zlib (COOLJAPAN Policy: replaces flate2)
+oxiarc-lz4 = "0.4.2"      # Pure Rust LZ4 (COOLJAPAN Policy: replaces lz4 crate)
 # zstd = "0.13"  # REMOVED: Not used in code (COOLJAPAN Pure Rust Policy)
 # flate2 = "1.1"  # REMOVED: Replaced by oxiarc-deflate (COOLJAPAN Pure Rust Policy)
 md5 = "0.8"
 
 # GPU computing support
 wgpu = { version = "30.0.0" }
-bytemuck = { version = "1.25.0", features = ["derive"] }
+bytemuck = { version = "1.25.2", features = ["derive"] }
 ocl = "0.19.7"
 # OxiCUDA: Pure Rust CUDA replacement (COOLJAPAN). Driver path loads libcuda.so at
 # runtime (no CUDA Toolkit needed at build time); webgpu adds a wgpu/WGSL backend, but
@@ -216,8 +216,8 @@ oxicuda = { version = "0.5.5", default-features = false, features = ["driver", "
 pollster = "0.4.0"
 
 # Async and networking
-reqwest = { version = "0.13.4", default-features = false, features = ["json", "blocking", "rustls"] }
-tokio = { version = "1.52.3", features = ["full"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "blocking", "rustls"] }
+tokio = { version = "1.54.2", features = ["full"] }
 futures = "0.3"
 async-trait = "0.1"
 
@@ -227,17 +227,15 @@ async-trait = "0.1"
 # linking libpython, and every `cargo test` binary would fail to link (undefined
 # _PyExc_*/_Py_* symbols). Maturin enables it for the wheel build instead, via
 # `[tool.maturin] features = ["pyo3/extension-module"]` in py/pyproject.toml.
-pyo3 = { version = "0.29.0", default-features = false }
-scirs2-numpy = { version = "0.6.5", default-features = false }  # SciRS2-compatible numpy bindings
+pyo3 = { version = "0.30.1", default-features = false }
+scirs2-numpy = { version = "0.6.6", default-features = false }  # SciRS2-compatible numpy bindings
 
 # Utility libraries
-uuid = { version = "1.23.4", features = ["v4", "serde"] }
+uuid = { version = "1.26.1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
-regex = "1.12.4"
+regex = "1.13.2"
 colored = "3.1"
 petgraph = "0.8"
-pest = "2.8"
-pest_derive = "2.8"
 
 # Cryptographic functions
 hmac = "0.13.0"
@@ -259,14 +257,15 @@ sysinfo = "0.39"
 # Additional dependencies for workspace members
 libc = "0.2"
 bindgen = "0.72"
-cc = "1.2"
+cc = "1.14"
 pkg-config = "0.3"
 serde_test = "1.0"
 broadcast = "0.1"
-url = { version = "2.5.8", features = ["serde"] }
-aes-gcm = "0.11.0"
-x25519-dalek = "2.0.1"
+url = { version = "2.5.9", features = ["serde"] }
+aes-gcm = "0.11.1"
+x25519-dalek = "3.0.0"
 tokio-test = "0.4"
+rustc_version = "0.4"
 memmap2 = "0.9"
 
 # Development and testing

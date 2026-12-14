@@ -6,6 +6,15 @@
 
 QuantRS2-Sim is the comprehensive simulation engine of the [QuantRS2](https://github.com/cool-japan/quantrs) quantum computing framework, providing state-of-the-art quantum simulation algorithms, error correction codes, and performance optimization techniques for simulating quantum systems up to 30+ qubits on standard hardware.
 
+## Version 0.2.2 (2026-12-14)
+
+- **PennyLane device limits**: `num_wires` is checked against the new `MAX_DEVICE_WIRES` (32; 24 on 32-bit targets); `QuantRS2Device::with_max_wires` / `max_wires()` let services lower the limit. Observables are now evaluated through the operations' wire map, fixing a panic for observables beyond the state vector and wrong expectation values on sparse wire labels.
+- **Stim parser limits**: new `StimParseLimits` and `StimCircuit::from_str_with_limits`; nested `REPEAT` blocks are matched brace by brace; stricter validation rejects unterminated `REPEAT` blocks, stray `}`, invalid counts, out-of-range probabilities and non-integer `OBSERVABLE_INCLUDE` indices.
+- **Stim executor and detector error model**: invalid probabilities and oversized observable indices return errors instead of panicking or allocating; `DetectorErrorModel::from_dem_string` enforces the new `MAX_DEM_DETECTORS` (2²⁴).
+- Intra-doc link fixes so `cargo doc` builds with `-D warnings`.
+- SciRS2 upgraded to v0.6.6.
+- crates.io category changed from `science` to `science::quantum-computing`.
+
 ## Version 0.2.1 (2026-08-30)
 
 - **Quantum Phase Estimation performance fix**: `EnhancedPhaseEstimation` now builds each controlled-`U^(2^i)` power via matrix squaring instead of literal repeated application — O(phase_qubits) matrix multiplies instead of O(2^phase_qubits) state-vector passes. Also fixes `PhaseEstimationResult::precisions` always being length 1 regardless of eigenvalue count.

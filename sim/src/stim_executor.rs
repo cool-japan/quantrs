@@ -20,7 +20,7 @@ use crate::error::{Result, SimulatorError};
 use crate::stabilizer::{StabilizerSimulator, StabilizerTableau};
 use crate::stim_parser::{
     MeasurementBasis, PauliTarget, PauliType, SingleQubitGateType, StimCircuit, StimInstruction,
-    TwoQubitGateType,
+    TwoQubitGateType, MAX_STIM_OBSERVABLES,
 };
 use scirs2_core::random::prelude::*;
 
@@ -306,6 +306,15 @@ impl StimExecutor {
         observable_index: usize,
         record_targets: &[i32],
     ) -> Result<()> {
+        // Circuits built in code bypass the parser's checks: records are
+        // created for every index up to this one.
+        if observable_index >= MAX_STIM_OBSERVABLES {
+            return Err(SimulatorError::InvalidInput(format!(
+                "Observable index {} must be below {}",
+                observable_index, MAX_STIM_OBSERVABLES
+            )));
+        }
+
         // Find or create the observable record
         while self.observables.len() <= observable_index {
             self.observables.push(ObservableRecord {
@@ -363,8 +372,22 @@ impl StimExecutor {
 
     // ==================== Error/Noise Execution ====================
 
+    /// Reject probabilities outside `[0, 1]` (and NaN), on which
+    /// `random_bool` would panic.
+    fn checked_probability(probability: f64) -> Result<f64> {
+        if (0.0..=1.0).contains(&probability) {
+            Ok(probability)
+        } else {
+            Err(SimulatorError::InvalidParameter(format!(
+                "Error probability {} must be between 0 and 1",
+                probability
+            )))
+        }
+    }
+
     /// Execute X errors with given probability
     fn execute_x_error(&mut self, probability: f64, qubits: &[usize]) -> Result<()> {
+        let probability = Self::checked_probability(probability)?;
         let mut rng = thread_rng();
         for &qubit in qubits {
             if rng.random_bool(probability) {
@@ -380,6 +403,7 @@ impl StimExecutor {
 
     /// Execute Y errors with given probability
     fn execute_y_error(&mut self, probability: f64, qubits: &[usize]) -> Result<()> {
+        let probability = Self::checked_probability(probability)?;
         let mut rng = thread_rng();
         for &qubit in qubits {
             if rng.random_bool(probability) {
@@ -395,6 +419,7 @@ impl StimExecutor {
 
     /// Execute Z errors with given probability
     fn execute_z_error(&mut self, probability: f64, qubits: &[usize]) -> Result<()> {
+        let probability = Self::checked_probability(probability)?;
         let mut rng = thread_rng();
         for &qubit in qubits {
             if rng.random_bool(probability) {
@@ -410,6 +435,7 @@ impl StimExecutor {
 
     /// Execute single-qubit depolarizing noise
     fn execute_depolarize1(&mut self, probability: f64, qubits: &[usize]) -> Result<()> {
+        let probability = Self::checked_probability(probability)?;
         let mut rng = thread_rng();
         // Depolarizing: with prob p, apply X, Y, or Z uniformly at random
         for &qubit in qubits {
@@ -434,6 +460,7 @@ impl StimExecutor {
         probability: f64,
         qubit_pairs: &[(usize, usize)],
     ) -> Result<()> {
+        let probability = Self::checked_probability(probability)?;
         let mut rng = thread_rng();
         // Two-qubit depolarizing: 15 non-identity Pauli pairs
         for &(q1, q2) in qubit_pairs {
@@ -454,6 +481,7 @@ impl StimExecutor {
         probability: f64,
         targets: &[PauliTarget],
     ) -> Result<()> {
+        let probability = Self::checked_probability(probability)?;
         let mut rng = thread_rng();
         self.last_error_triggered = rng.random_bool(probability);
 
@@ -471,6 +499,7 @@ impl StimExecutor {
         probability: f64,
         targets: &[PauliTarget],
     ) -> Result<()> {
+        let probability = Self::checked_probability(probability)?;
         // Only consider triggering if the previous E did NOT trigger
         if !self.last_error_triggered {
             let mut rng = thread_rng();

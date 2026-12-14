@@ -4,7 +4,129 @@ use super::ast::*;
 use super::error::ParseError;
 use super::lexer::Token;
 
+/// Maximum nesting depth accepted by [`Parser`].
+///
+/// Parenthesised sub-expressions, index expressions and nested array values
+/// count together. Deeper input is rejected instead of overflowing the stack.
+pub const MAX_DSL_NESTING_DEPTH: usize = 64;
+
+/// Maximum depth of an expression tree accepted by [`Parser`].
+///
+/// Capping the depth keeps every later recursive walk of the AST (type
+/// checking, compilation, `Drop`) within a bounded stack. Long sums do not
+/// reach it: a chain of `+`/`-` operands, or of `*` operands only, whose
+/// left-deep tree would be deeper is built as a balanced tree instead, with
+/// the same operands in the same order and a depth that grows with the
+/// logarithm of its length. Chains that fit keep their left-deep shape.
+pub const MAX_DSL_EXPRESSION_DEPTH: usize = 256;
+
+fn parse_error(message: String) -> ParseError {
+    ParseError {
+        message,
+        line: 0,
+        column: 0,
+    }
+}
+
+/// Depth of an expression node whose deepest child has depth `child_depth`
+/// (leaves have depth 1), rejecting trees deeper than
+/// [`MAX_DSL_EXPRESSION_DEPTH`].
+fn node_depth(child_depth: usize) -> Result<usize, ParseError> {
+    let depth = child_depth.saturating_add(1);
+    if depth > MAX_DSL_EXPRESSION_DEPTH {
+        return Err(parse_error(format!(
+            "expression nested deeper than {MAX_DSL_EXPRESSION_DEPTH} levels"
+        )));
+    }
+    Ok(depth)
+}
+
+/// One operand of an operator chain such as `a - b + c`, with its tree depth.
+struct ChainOperand {
+    /// Whether the operand follows the inverse operator (`-` in a sum, `/`
+    /// in a product) rather than the direct one (`+`, `*`).
+    inverted: bool,
+    expr: Expression,
+    depth: usize,
+}
+
+/// Build the tree of the chain `x0 op1 x1 op2 x2 …` of one precedence level,
+/// whose operators are `direct` (`+`, `*`) or its inverse `inverse` (`-`,
+/// `/`). The first operand is never inverted.
+///
+/// The chain is built left-deep, as left-associative operators parse, unless
+/// that tree would be deeper than [`MAX_DSL_EXPRESSION_DEPTH`]. Then it is
+/// built as a balanced tree when `regroup_inverses` is set or the chain has no
+/// inverse operator, and rejected otherwise.
+fn build_chain(
+    operands: Vec<ChainOperand>,
+    direct: &BinaryOperator,
+    inverse: &BinaryOperator,
+    regroup_inverses: bool,
+) -> Result<(Expression, usize), ParseError> {
+    let left_deep_depth = operands
+        .iter()
+        .map(|operand| operand.depth)
+        .reduce(|depth, operand_depth| depth.max(operand_depth).saturating_add(1))
+        .unwrap_or(0);
+    let balanced = left_deep_depth > MAX_DSL_EXPRESSION_DEPTH
+        && (regroup_inverses || operands.iter().all(|operand| !operand.inverted));
+    let binary = |inverted: bool, left: Expression, right: Expression| Expression::BinaryOp {
+        op: if inverted {
+            inverse.clone()
+        } else {
+            direct.clone()
+        },
+        left: Box::new(left),
+        right: Box::new(right),
+    };
+
+    if !balanced {
+        let mut operands = operands.into_iter();
+        let first = operands
+            .next()
+            .ok_or_else(|| parse_error("empty operator chain".to_string()))?;
+        let (mut expr, mut depth) = (first.expr, first.depth);
+        for operand in operands {
+            depth = node_depth(depth.max(operand.depth))?;
+            expr = binary(operand.inverted, expr, operand.expr);
+        }
+        return Ok((expr, depth));
+    }
+
+    // Combine neighbours pairwise, level by level, keeping their order. A
+    // pair takes the orientation of its left operand and joins the two with
+    // the direct operator when both have the same orientation, the inverse
+    // one otherwise: `+a +b` = `+(a + b)`, `+a -b` = `+(a - b)`,
+    // `-a -b` = `-(a + b)` and `-a +b` = `-(a - b)`. This is exact for a
+    // commutative direct operator such as `+`.
+    let mut level = operands;
+    while level.len() > 1 {
+        let mut next = Vec::with_capacity(level.len().div_ceil(2));
+        let mut pending = level.into_iter();
+        while let Some(left) = pending.next() {
+            match pending.next() {
+                Some(right) => next.push(ChainOperand {
+                    inverted: left.inverted,
+                    depth: node_depth(left.depth.max(right.depth))?,
+                    expr: binary(left.inverted != right.inverted, left.expr, right.expr),
+                }),
+                None => next.push(left),
+            }
+        }
+        level = next;
+    }
+    level
+        .pop()
+        .map(|operand| (operand.expr, operand.depth))
+        .ok_or_else(|| parse_error("empty operator chain".to_string()))
+}
+
 /// Parser for DSL syntax
+///
+/// The source may be untrusted: nesting is limited by
+/// [`MAX_DSL_NESTING_DEPTH`] and expression trees by
+/// [`MAX_DSL_EXPRESSION_DEPTH`].
 #[derive(Debug, Clone)]
 pub struct Parser {
     /// Current tokens
@@ -13,6 +135,8 @@ pub struct Parser {
     position: usize,
     /// Error messages
     errors: Vec<ParseError>,
+    /// Current nesting depth (see [`MAX_DSL_NESTING_DEPTH`])
+    depth: usize,
 }
 
 impl Parser {
@@ -22,6 +146,7 @@ impl Parser {
             tokens: Vec::new(),
             position: 0,
             errors: Vec::new(),
+            depth: 0,
         }
     }
 
@@ -30,6 +155,24 @@ impl Parser {
         self.tokens = tokens;
         self.position = 0;
         self.errors.clear();
+        self.depth = 0;
+    }
+
+    /// Run `parse` one nesting level deeper, failing once the input nests
+    /// deeper than [`MAX_DSL_NESTING_DEPTH`].
+    fn nested<T>(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> Result<T, ParseError>,
+    ) -> Result<T, ParseError> {
+        if self.depth >= MAX_DSL_NESTING_DEPTH {
+            return Err(parse_error(format!(
+                "input nested deeper than {MAX_DSL_NESTING_DEPTH} levels"
+            )));
+        }
+        self.depth += 1;
+        let result = parse(self);
+        self.depth -= 1;
+        result
     }
 
     /// Parse tokens into AST
@@ -187,7 +330,7 @@ impl Parser {
                 let mut elements = Vec::new();
 
                 while !matches!(self.current_token(), Token::RightBracket) {
-                    elements.push(self.parse_value()?);
+                    elements.push(self.nested(Self::parse_value)?);
 
                     if matches!(self.current_token(), Token::Comma) {
                         self.advance();
@@ -270,70 +413,96 @@ impl Parser {
 
     /// Parse expression
     fn parse_expression(&mut self) -> Result<Expression, ParseError> {
+        self.parse_expression_with_depth().map(|(expr, _)| expr)
+    }
+
+    /// Parse an expression together with the depth of its tree.
+    fn parse_expression_with_depth(&mut self) -> Result<(Expression, usize), ParseError> {
         self.parse_additive()
     }
 
     /// Parse additive expression
-    fn parse_additive(&mut self) -> Result<Expression, ParseError> {
-        let mut expr = self.parse_multiplicative()?;
+    fn parse_additive(&mut self) -> Result<(Expression, usize), ParseError> {
+        let (expr, depth) = self.parse_multiplicative()?;
+        let mut operands = vec![ChainOperand {
+            inverted: false,
+            expr,
+            depth,
+        }];
 
-        while matches!(self.current_token(), Token::Plus | Token::Minus) {
-            let op = match self.current_token() {
-                Token::Plus => BinaryOperator::Add,
-                Token::Minus => BinaryOperator::Subtract,
-                _ => unreachable!(),
+        loop {
+            let inverted = match self.current_token() {
+                Token::Plus => false,
+                Token::Minus => true,
+                _ => break,
             };
             self.advance();
-            let right = self.parse_multiplicative()?;
-            expr = Expression::BinaryOp {
-                op,
-                left: Box::new(expr),
-                right: Box::new(right),
-            };
+            let (expr, depth) = self.parse_multiplicative()?;
+            operands.push(ChainOperand {
+                inverted,
+                expr,
+                depth,
+            });
         }
 
-        Ok(expr)
+        build_chain(
+            operands,
+            &BinaryOperator::Add,
+            &BinaryOperator::Subtract,
+            true,
+        )
     }
 
     /// Parse multiplicative expression
-    fn parse_multiplicative(&mut self) -> Result<Expression, ParseError> {
-        let mut expr = self.parse_primary()?;
+    fn parse_multiplicative(&mut self) -> Result<(Expression, usize), ParseError> {
+        let (expr, depth) = self.parse_primary()?;
+        let mut operands = vec![ChainOperand {
+            inverted: false,
+            expr,
+            depth,
+        }];
 
-        while matches!(self.current_token(), Token::Times | Token::Divide) {
-            let op = match self.current_token() {
-                Token::Times => BinaryOperator::Multiply,
-                Token::Divide => BinaryOperator::Divide,
-                _ => unreachable!(),
+        loop {
+            let inverted = match self.current_token() {
+                Token::Times => false,
+                Token::Divide => true,
+                _ => break,
             };
             self.advance();
-            let right = self.parse_primary()?;
-            expr = Expression::BinaryOp {
-                op,
-                left: Box::new(expr),
-                right: Box::new(right),
-            };
+            let (expr, depth) = self.parse_primary()?;
+            operands.push(ChainOperand {
+                inverted,
+                expr,
+                depth,
+            });
         }
 
-        Ok(expr)
+        // Only a product without `/` is regrouped.
+        build_chain(
+            operands,
+            &BinaryOperator::Multiply,
+            &BinaryOperator::Divide,
+            false,
+        )
     }
 
     /// Parse primary expression
-    fn parse_primary(&mut self) -> Result<Expression, ParseError> {
+    fn parse_primary(&mut self) -> Result<(Expression, usize), ParseError> {
         match self.current_token() {
             Token::Number(n) => {
                 let value = *n;
                 self.advance();
-                Ok(Expression::Literal(Value::Number(value)))
+                Ok((Expression::Literal(Value::Number(value)), 1))
             }
             Token::Boolean(b) => {
                 let value = *b;
                 self.advance();
-                Ok(Expression::Literal(Value::Boolean(value)))
+                Ok((Expression::Literal(Value::Boolean(value)), 1))
             }
             Token::String(s) => {
                 let value = s.clone();
                 self.advance();
-                Ok(Expression::Literal(Value::String(value)))
+                Ok((Expression::Literal(Value::String(value)), 1))
             }
             Token::Identifier(name) => {
                 let var_name = name.clone();
@@ -343,9 +512,13 @@ impl Parser {
                 if matches!(self.current_token(), Token::LeftBracket) {
                     self.advance(); // consume '['
                     let mut indices = Vec::new();
+                    let mut indices_depth = 0;
 
                     loop {
-                        indices.push(self.parse_expression()?);
+                        let (index, index_depth) =
+                            self.nested(Self::parse_expression_with_depth)?;
+                        indices_depth = indices_depth.max(index_depth);
+                        indices.push(index);
 
                         if matches!(self.current_token(), Token::Comma) {
                             self.advance();
@@ -355,19 +528,22 @@ impl Parser {
                     }
 
                     self.expect(Token::RightBracket)?;
-                    Ok(Expression::IndexedVar {
-                        name: var_name,
-                        indices,
-                    })
+                    Ok((
+                        Expression::IndexedVar {
+                            name: var_name,
+                            indices,
+                        },
+                        node_depth(indices_depth)?,
+                    ))
                 } else {
-                    Ok(Expression::Variable(var_name))
+                    Ok((Expression::Variable(var_name), 1))
                 }
             }
             Token::LeftParen => {
                 self.advance(); // consume '('
-                let expr = self.parse_expression()?;
+                let inner = self.nested(Self::parse_expression_with_depth)?;
                 self.expect(Token::RightParen)?;
-                Ok(expr)
+                Ok(inner)
             }
             _ => Err(ParseError {
                 message: "Expected expression".to_string(),

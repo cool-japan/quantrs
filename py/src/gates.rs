@@ -483,7 +483,7 @@ impl FredkinGate {
 }
 
 /// Parametric gate parameter
-#[pyclass]
+#[pyclass(from_py_object)]
 #[derive(Clone)]
 struct GateParameter {
     /// The internal parameter

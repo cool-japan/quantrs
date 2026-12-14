@@ -299,12 +299,31 @@ impl LoopOptimizer {
 /// barrier      := "barrier" qubit_list ";"
 /// include      := "include" STRING ";"
 /// ```
+///
+/// The source may be untrusted: gate declarations nested deeper than
+/// [`MAX_GATE_DECL_NESTING`] are rejected, and so are `qubit` declarations
+/// totalling more than [`MAX_QUBIT_DECL_SIZE`] qubits (each qubit becomes an
+/// AST node named after its register).
 pub struct Qasm3Parser {
     source: Vec<char>,
     pos: usize,
     line: usize,
     col: usize,
+    /// Current gate-declaration nesting depth
+    depth: usize,
+    /// Qubits declared so far (see [`MAX_QUBIT_DECL_SIZE`])
+    declared_qubits: usize,
+    /// Bytes of the qubit node names generated so far
+    declared_qubit_name_bytes: usize,
 }
+/// Maximum nesting depth of `gate` declarations accepted by [`Qasm3Parser`].
+pub const MAX_GATE_DECL_NESTING: usize = crate::qasm::parser::MAX_NESTING_DEPTH;
+/// Largest total number of qubits the declarations of one program may declare
+/// for [`Qasm3Parser`].
+pub const MAX_QUBIT_DECL_SIZE: usize = 1 << 16;
+/// Largest total size of the qubit node names (`name[i]`) one program may
+/// generate, so that long register names cannot multiply the qubit budget.
+const MAX_QUBIT_DECL_NAME_BYTES: usize = 1 << 24;
 impl Qasm3Parser {
     /// Create a new parser for the given QASM3 source text.
     pub fn new(source: &str) -> Self {
@@ -313,6 +332,19 @@ impl Qasm3Parser {
             pos: 0,
             line: 1,
             col: 1,
+            depth: 0,
+            declared_qubits: 0,
+            declared_qubit_name_bytes: 0,
+        }
+    }
+    /// Build a [`ParseError`] at the current position.
+    fn error_here(&self, message: String) -> ParseError {
+        ParseError {
+            message,
+            location: Location {
+                line: self.line,
+                column: self.col,
+            },
         }
     }
     /// Parse the source and return a structured `AST`.
@@ -518,7 +550,9 @@ impl Qasm3Parser {
             self.advance();
             let idx = self.read_integer()?;
             self.expect_char(']')?;
-            Ok(base_idx + idx)
+            base_idx
+                .checked_add(idx)
+                .ok_or_else(|| self.error_here(format!("qubit index {idx} is out of range")))
         } else {
             Ok(base_idx)
         }
@@ -657,7 +691,15 @@ impl Qasm3Parser {
                     },
                 });
             }
-            body.push(self.parse_statement()?);
+            if self.depth >= MAX_GATE_DECL_NESTING {
+                return Err(self.error_here(format!(
+                    "gate declarations nested deeper than {MAX_GATE_DECL_NESTING} levels"
+                )));
+            }
+            self.depth += 1;
+            let statement = self.parse_statement();
+            self.depth -= 1;
+            body.push(statement?);
         }
         let param_names: Vec<String> = qubits.iter().map(|q| format!("q{q}")).collect();
         Ok(ASTNode::GateDecl(name, param_names, body))
@@ -676,6 +718,19 @@ impl Qasm3Parser {
         };
         let name = self.read_identifier()?;
         self.expect_char(';')?;
+        // Each declared qubit becomes a node named `name[i]`: bound both the
+        // total count and the total name bytes before materializing them.
+        self.declared_qubits = self.declared_qubits.saturating_add(count);
+        let name_bytes = count.saturating_mul(name.len().saturating_add(24));
+        self.declared_qubit_name_bytes = self.declared_qubit_name_bytes.saturating_add(name_bytes);
+        if self.declared_qubits > MAX_QUBIT_DECL_SIZE
+            || self.declared_qubit_name_bytes > MAX_QUBIT_DECL_NAME_BYTES
+        {
+            return Err(self.error_here(format!(
+                "qubit declarations exceed the maximum of {MAX_QUBIT_DECL_SIZE} qubits \
+                 ({MAX_QUBIT_DECL_NAME_BYTES} bytes of qubit names)"
+            )));
+        }
         let body: Vec<ASTNode> = (0..count)
             .map(|i| ASTNode::Expression(Expression::Identifier(format!("{name}[{i}]"))))
             .collect();
@@ -999,8 +1054,9 @@ pub(super) struct SemanticValidationResult {
     pub(super) errors: Vec<ValidationError>,
     pub(super) warnings: Vec<ValidationWarning>,
 }
-/// QASM parser wrapper (delegates to `Qasm3Parser` for QASM3 and handles
-/// token-stream input for legacy callers that pass `&[Token]`).
+/// QASM parser wrapper for token-stream input: builds a flat program of the
+/// gate calls in a `&[Token]` stream. (It does not use [`Qasm3Parser`], which
+/// parses source text.)
 pub(super) struct QASMParser {
     version: QASMVersion,
 }

@@ -5,6 +5,48 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.2] - 2026-12-14
+
+### Security
+
+Hardening of the public entry points that parse untrusted text or bytes: each now returns an error instead of overflowing the stack (which aborts the whole process), panicking, or allocating or looping without bound. Reported by Ugur Celik (@ucsurf), whose patch is the basis of the QASM 2.0, PennyLane and Stim fixes.
+
+The nesting and depth limits leave ample stack headroom in release builds; in debug builds they are sized for the default 2 MiB thread stack, and input at the limits may still overflow a smaller one (such as the 1 MiB Windows main thread).
+
+- **OpenQASM 2.0 import** (`circuit/src/qasm/import.rs`): angle expressions are evaluated with a 256-level nesting limit (deeply parenthesised input overflowed the stack); the evaluator no longer panics on non-ASCII input (it sliced the string at character indices), nor does a gate name preceded by non-ASCII characters; register sizes above `u32::MAX` (the `QubitId` range) and overflowing register totals are rejected. The `qasm_to_gates` documentation now states that `num_qubits` is the sum of all `qreg` sizes (it said only the first `qreg` counted).
+- **OpenQASM 3.0 parser** (`circuit/src/qasm/parser.rs`): nesting of parentheses, unary operators, call arguments, index expressions and `if`/`for`/`while`/gate bodies is limited to `MAX_NESTING_DEPTH` (64), and expression trees to `MAX_EXPRESSION_DEPTH` (256) — a long `1+1+…` chain parsed, then overflowed the stack in constant evaluation, validation or `Drop`. As a result, operator chains of more than 256 operands are now rejected. The lexer is now linear: it looked each character up by index from the start of the input, so a 1 MB comment took over 20 s to skip. Also fixes `if`/`while` conditions: the expression grammar consumed the comparison operator, so no condition could be parsed.
+- **Enhanced QASM compiler `Qasm3Parser`** (`circuit/src/scirs2_qasm_compiler_enhanced/types.rs`; defence in depth — its `parse_program` returns a crate-private error type, so it cannot be called from outside the crate): `qubit` declarations totalling more than `MAX_QUBIT_DECL_SIZE` (65 536) qubits or 16 MiB of generated qubit names (each qubit becomes an AST node named after its register), `gate` declarations nested deeper than `MAX_GATE_DECL_NESTING` (64) and overflowing qubit indices are rejected.
+- **PennyLane device** (`sim/src/pennylane/device.rs`): `num_wires` is checked against the new `MAX_DEVICE_WIRES` (32; 24 on 32-bit targets) before the wire set is built (`"num_wires": 2000000000` materialized a multi-gigabyte set first), and the wires of operations and observables count towards the same limit. Observables are now evaluated through the operations' wire map: an observable on a wire beyond the state vector panicked, and sparse wire labels gave wrong expectation values. A wire used only by an observable now joins the simulated wires, so it lengthens the returned `probabilities` and state vectors. The default limit is not a safe bound for untrusted payloads — 32 wires still means a 64 GiB state vector — so services executing them should lower it with the new `QuantRS2Device::with_max_wires` (read back with `max_wires()`), or the new `max_wires` argument of the Python `execute_pennylane_circuit` and `execute_pennylane_circuit_dict`.
+- **Stim parser** (`sim/src/stim_parser/`): new `StimParseLimits` (`max_qubits` 10 000, `max_repeat_count` 1 000 000, `max_repeat_depth` 64, `max_expanded_operations` 10 000 000), enforced by `StimCircuit::from_str`; `StimCircuit::from_str_with_limits` raises or lowers them. A single `H 10000000` line implied a ~400 TB tableau, `REPEAT 18446744073709551615` ran forever, and nested `REPEAT` counts multiply. `REPEAT` blocks are now matched brace by brace (a nested block ended its parent at the first `}`) and may share a line with instructions; unterminated blocks, stray `}` and invalid counts are errors instead of being accepted silently. Every qubit-carrying instruction — including `MR`, noise channels, `E` and `REPEAT` bodies — now counts towards `num_qubits` and the qubit limit. Probabilities must lie in [0, 1], with Pauli-channel sums at most 1 (out-of-range single probabilities made the executor panic); `OBSERVABLE_INCLUDE` takes a non-negative integer below `MAX_STIM_OBSERVABLES` (65 536) — `OBSERVABLE_INCLUDE(1e18)` made the executor allocate 10¹⁸ records. Trailing `#` comments are accepted, and `to_stim_string` writes `REPEAT` bodies instead of a placeholder comment per instruction.
+- **Stim executor and detector error model** (`sim/src/stim_executor.rs`, `sim/src/stim_dem.rs`): circuits built in code are checked as well — invalid probabilities and oversized observable indices return errors instead of panicking or allocating. `DetectorErrorModel::from_dem_string` rejects probabilities outside [0, 1] and detector or observable indices at or above the new `MAX_DEM_DETECTORS` (2²⁴) or `MAX_STIM_OBSERVABLES`: `D18446744073709551615` overflowed (a panic in debug builds), `D9223372036854775806` made `sample()` abort on an exabyte allocation, and `error(-1)` made it panic; `sample()` also clamps the probabilities of models built in code. DEM generation no longer clones the circuit and allocates an unused `4·n²` tableau for each single-qubit error site.
+- **symengine-pure** (`quantrs2-symengine-pure/src/parser/mod.rs`, `quantrs2-symengine-pure/src/serialize/mod.rs`): `parser::parse` limits nesting (parentheses, unary signs, `^` exponents, function arguments) to `MAX_NESTING_DEPTH` (64) and expression trees to `MAX_EXPRESSION_DEPTH` (256). A chain of `+`/`-` operands, or of `*` operands only, that would nest deeper is built as a balanced tree instead (same operands, same order), so long sums and products still parse, and chains that fit keep the shape they had; other chains that are too deep, such as long ones with `/`, are rejected; `from_bytes_many` and `matrix_from_bytes` no longer reserve capacity from untrusted counts (a 4-byte buffer requested ~100 GB) and check lengths and dimensions without overflow.
+- **Tytan problem DSL** (`tytan/src/problem_dsl/parser.rs`): nesting (parentheses, index expressions, nested array values) is limited to `MAX_DSL_NESTING_DEPTH` (64) and expression trees to `MAX_DSL_EXPRESSION_DEPTH` (256). As in symengine-pure, a chain of `+`/`-` operands, or of `*` operands only, that would nest deeper is built as a balanced tree instead, so long objectives and constraints still parse, and chains that fit keep the shape they had; chains with `/` that are too deep are rejected.
+- **Dependency advisory** (`device/Cargo.toml`): `x25519-dalek` 2.0.1 → 3.0.0 in `quantrs2-device`'s default `security` feature, which replaces `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620, a scalar-multiplication bug in its AVX-512 backend, built only on nightly Rust with `curve25519_dalek_backend = "simd"`) with 5.1.0. `quantrs2-device` does not call into either crate.
+
+### Added
+
+- **Untrusted-input limit API** (part of the hardening above): `StimParseLimits` and `StimCircuit::from_str_with_limits`, with the `MAX_STIM_QUBITS`, `MAX_STIM_REPEAT_COUNT`, `MAX_STIM_REPEAT_DEPTH`, `MAX_STIM_EXPANDED_OPERATIONS` and `MAX_STIM_OBSERVABLES` defaults (`sim/src/stim_parser/limits.rs`); `MAX_DEM_DETECTORS` (`sim/src/stim_dem.rs`); `MAX_DEVICE_WIRES`, `QuantRS2Device::with_max_wires` and `QuantRS2Device::max_wires` (`sim/src/pennylane/device.rs`), plus a `max_wires` argument on the Python `execute_pennylane_circuit` / `execute_pennylane_circuit_dict`; `MAX_NESTING_DEPTH` / `MAX_EXPRESSION_DEPTH` for the OpenQASM 3.0 parser and for `quantrs2_symengine_pure::parser`; `MAX_DSL_NESTING_DEPTH` / `MAX_DSL_EXPRESSION_DEPTH` (`quantrs2_tytan::problem_dsl`); `MAX_QUBIT_DECL_SIZE` / `MAX_GATE_DECL_NESTING` (enhanced QASM compiler).
+
+### Changed
+
+- **Dependency updates**: `scirs2-*` family (core/autograd/linalg/optimize/special/sparse/fft/neural/metrics/stats/cluster/graph/numpy) 0.6.5 → 0.6.6, `pyo3` 0.29.0 → 0.30.1 (Python classes extracted by value now opt in with `#[pyclass(from_py_object)]`), `oxiarc-deflate`/`oxiarc-lz4` 0.4.1 → 0.4.2. Minimum versions of other workspace dependencies are raised to their current compatible releases (`tokio` 1.54.2, `uuid` 1.26.1, `regex` 1.13.2, `reqwest` 0.13.5, `thiserror` 2.0.21, `url` 2.5.9, `smallvec` 1.16, `ordered-float` 5.4, `fastrand` 2.5.0, `bytemuck` 1.25.2, `aes-gcm` 0.11.1, `cc` 1.14); `x25519-dalek` 2.0.1 → 3.0.0 is described under Security.
+- **Python bindings**: built against the `abi3-py39` stable ABI; the minimum supported Python is now 3.9 (`requires-python = ">=3.9"`, previously 3.8).
+- **crates.io categories**: `science` → `science::quantum-computing` for every crate.
+- **Rz convention documentation** (`core/src/gate/functions.rs`, `core/src/parametric.rs`): `RotationZ`, `CRZ` and `ParametricRotationZ` now document the IBM/Qiskit/OpenQASM 3 convention adopted in 0.2.1, `Rz(θ) = diag(e^{-iθ/2}, e^{+iθ/2})`, with regression tests for GitHub issue #32 (Rz(π/2) equals S, and P(λ) equals Rz(λ), up to a global phase).
+- **Stricter Stim validation** (see Security): input that 0.2.1 accepted silently — unterminated `REPEAT` blocks, a stray `}`, an invalid `REPEAT` count (read as 1), out-of-range probabilities, a non-integer `OBSERVABLE_INCLUDE` index — is now rejected with an error.
+- **`quantrs2` build script** (`quantrs2/build.rs`): its informational messages — the SciRS2 policy reminder, feature-combination hints and the "configuration validated" line — were emitted as `cargo:warning` on every build of the workspace; they are now printed only when the `CARGO_TERM_VERBOSE` environment variable is set. Feature-combination errors still fail the build as before.
+
+### Removed
+
+- **Unused `pest` / `pest_derive` dependencies** of `quantrs2-circuit`: nothing used them, and through `pest_stack_guard` → `psm` they compiled C and assembly in the default build of `quantrs2-circuit` and of every crate that depends on it.
+
+### Fixed
+
+- **Python `__version__`** (`py/python/quantrs2/__init__.py`, `core/python/`, `core/src/python_bindings.rs`): the Python packages have reported `0.1.2` (`quantrs2_core`: `0.1.0-alpha.5`) since 0.1.x; they now report the release version, and the native `quantrs2.core` module takes it from `CARGO_PKG_VERSION` so it cannot drift again.
+- **`quantrs2` facade `device` feature** (`quantrs2/Cargo.toml`): `quantrs2-device` was pulled in without its `scheduling`, `scirs2` and `security` features, which it needs to compile, so `quantrs2` with the `device` or `full` feature failed to build (about 200 errors in `quantrs2-device`). The facade now enables them, as `quantrs2-py` and the examples already did.
+- **`quantrs2-device` README**: the `security` feature was described as enabling AES-GCM encryption and X25519 key exchange, neither of which is implemented; it now says what the feature does — it enables the optional `aes-gcm`, `x25519-dalek`, `sha2` and `chrono` dependencies, which no API uses yet.
+- **API documentation**: 31 intra-doc links to private items or to methods without their `Self::` path (core, circuit, sim, anneal, device, tytan, symengine-pure) are fixed; `cargo doc` builds with `-D warnings` again.
+
 ## [0.2.1] - 2026-08-30
 
 ### Added
@@ -378,7 +420,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Licensed under Apache-2.0
 
 ### Authors
-- COOLJAPAN OU (Team Kitasan)
+- COOLJAPAN OU (Team KitaSan)
 
 ### Repository
 - <https://github.com/cool-japan/quantrs>
@@ -390,6 +432,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+[0.2.2]: https://github.com/cool-japan/quantrs/releases/tag/v0.2.2
 [0.2.1]: https://github.com/cool-japan/quantrs/releases/tag/v0.2.1
 [0.2.0]: https://github.com/cool-japan/quantrs/releases/tag/v0.2.0
 [0.1.3]: https://github.com/cool-japan/quantrs/releases/tag/v0.1.3

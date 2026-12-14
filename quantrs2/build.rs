@@ -44,6 +44,9 @@ fn main() {
     // Rerun if git HEAD changes
     println!("cargo:rerun-if-changed=.git/HEAD");
 
+    // Re-run when verbosity is toggled so info lines appear/disappear
+    println!("cargo:rerun-if-env-changed=CARGO_TERM_VERBOSE");
+
     // Build-time feature validation
     validate_features();
 
@@ -54,7 +57,7 @@ fn main() {
 /// Validate SciRS2 dependency versions
 fn validate_scirs2_dependencies() {
     // Expected SciRS2 version from workspace
-    const EXPECTED_SCIRS2_VERSION: &str = "0.6.5";
+    const EXPECTED_SCIRS2_VERSION: &str = "0.6.6";
 
     // This is a compile-time check that the expected version is documented
     println!("cargo:rustc-env=EXPECTED_SCIRS2_VERSION={EXPECTED_SCIRS2_VERSION}");
@@ -70,17 +73,21 @@ fn validate_scirs2_dependencies() {
         "rayon",
     ];
 
-    // Note: This is a build-time reminder; actual enforcement is in Cargo.toml
-    println!("cargo:warning=QuantRS2 SciRS2 Policy: Using scirs2-core v{EXPECTED_SCIRS2_VERSION}");
-    println!(
-        "cargo:warning=Deprecated dependencies to avoid: {}",
-        deprecated_deps.join(", ")
-    );
+    // Note: This is a build-time reminder; actual enforcement is in Cargo.toml.
+    // Printed only in verbose mode so regular builds stay free of warnings.
+    if std::env::var("CARGO_TERM_VERBOSE").is_ok() {
+        println!(
+            "cargo:warning=QuantRS2 SciRS2 Policy: Using scirs2-core v{EXPECTED_SCIRS2_VERSION}"
+        );
+        println!(
+            "cargo:warning=Deprecated dependencies to avoid: {}",
+            deprecated_deps.join(", ")
+        );
+    }
 }
 
 /// Validate feature flag combinations at build time
 fn validate_features() {
-    let mut warnings: Vec<&str> = Vec::new();
     let mut errors: Vec<&str> = Vec::new();
     let mut info: Vec<String> = Vec::new();
 
@@ -141,13 +148,13 @@ fn validate_features() {
 
     #[cfg(all(feature = "device", not(feature = "circuit")))]
     {
-        warnings.push("Feature 'device' works best with 'circuit' feature enabled.");
+        info.push("Hint: Feature 'device' works best with 'circuit' feature enabled.".to_string());
     }
 
     // Check for optimal feature combinations
     #[cfg(all(feature = "ml", not(feature = "device")))]
     {
-        warnings.push("You have enabled 'ml' but not 'device'. Consider enabling 'device' for hardware execution of ML algorithms.");
+        info.push("Hint: You have enabled 'ml' but not 'device'. Consider enabling 'device' for hardware execution of ML algorithms.".to_string());
     }
 
     #[cfg(all(feature = "anneal", not(feature = "tytan")))]
@@ -203,7 +210,7 @@ fn validate_features() {
 
     // Check for no features enabled
     if feature_count == 0 {
-        warnings.push("No optional features enabled. Consider enabling 'circuit' for basic functionality or 'full' for all features.");
+        info.push("Hint: No optional features enabled. Consider enabling 'circuit' for basic functionality or 'full' for all features.".to_string());
     }
 
     // Print info messages (only when building with verbose output)
@@ -211,14 +218,6 @@ fn validate_features() {
         for msg in &info {
             println!("cargo:warning=QuantRS2 Info: {msg}");
         }
-    }
-
-    // Silence unused variable warning when not in verbose mode
-    let _ = &info;
-
-    // Print warnings
-    for warning in &warnings {
-        println!("cargo:warning=QuantRS2 Feature Warning: {warning}");
     }
 
     // Print errors and panic if any critical issues
@@ -247,8 +246,8 @@ fn validate_features() {
         panic!("Build failed due to invalid feature configuration");
     }
 
-    // Print success message for valid configurations
-    if warnings.is_empty() {
+    // Print success message for valid configurations (verbose mode only)
+    if std::env::var("CARGO_TERM_VERBOSE").is_ok() {
         println!("cargo:warning=✅ QuantRS2 feature configuration validated successfully");
     }
 }

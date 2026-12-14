@@ -397,7 +397,7 @@ impl ParametricCircuit {
     ///
     /// Starts from `|0...0>` and applies each parametric gate's matrix to the dense state
     /// vector in sequence. Amplitudes use the little-endian convention (qubit `q` maps to
-    /// bit `q` of the basis index), matching [`compute_pauli_expectation_from_state`] so
+    /// bit `q` of the basis index), matching `compute_pauli_expectation_from_state` so
     /// expectation values and parameter-shift gradients are computed on the genuine state
     /// produced by the circuit rather than a fixed placeholder.
     pub fn evaluate(&self, params: &[f64]) -> Result<Array1<Complex64>> {

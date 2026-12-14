@@ -487,9 +487,9 @@ impl SpecializedGpuKernels {
     /// Apply a sequence of gates to the state vector.
     ///
     /// Each gate is applied with a *real* matrix-vector update on the CPU via
-    /// [`apply_single_gate_optimized`]. Gate *fusion* (merging adjacent gates
+    /// `apply_single_gate_optimized`. Gate *fusion* (merging adjacent gates
     /// into a single combined matrix for fewer passes) is DEFERRED:
-    /// [`analyze_gate_fusion_opportunities`] currently finds no chains, so this
+    /// `analyze_gate_fusion_opportunities` currently finds no chains, so this
     /// reduces to honest per-gate application. The result is numerically
     /// correct; only the fused-pass optimization is missing.
     pub fn apply_fused_gate_sequence(

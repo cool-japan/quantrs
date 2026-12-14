@@ -550,7 +550,7 @@ impl LargeScaleTensorContractor {
     ///
     /// Performs a *real* tensor contraction on the host (there is no physical
     /// GPU buffer in this build) using [`Tensor::contract`]. Both tensors must
-    /// have been staged via [`upload_tensor_optimized`]. `contract_indices`
+    /// have been staged via [`Self::upload_tensor_optimized`]. `contract_indices`
     /// gives `(pos_in_tensor1, pos_in_tensor2)` positions to contract; they are
     /// resolved to the tensors' index labels and contracted in sequence. The
     /// recorded timing is the genuine wall-clock cost — no fabricated sleep and

@@ -72,6 +72,18 @@ pub struct PennyLaneCircuit {
     pub observables: Vec<PennyLaneObservable>,
 }
 
+/// Maximum number of wires a [`QuantRS2Device`] accepts.
+///
+/// On 64-bit targets it is 32, the largest `DynamicCircuit::new` input; a
+/// 32-wire state vector alone takes 64 GiB. On 32-bit targets it is 24, since
+/// a state vector beyond 26 wires cannot be addressed there.
+///
+/// The wire count of an incoming payload is checked against the device's
+/// limit (this value unless lowered with [`QuantRS2Device::with_max_wires`])
+/// before anything is materialized, so a malformed payload cannot expand
+/// `0..num_wires` into a huge wire set first.
+pub const MAX_DEVICE_WIRES: usize = if usize::BITS >= 64 { 32 } else { 24 };
+
 /// The result returned from the device to PennyLane.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PennyLaneResult {
@@ -350,45 +362,80 @@ impl std::error::Error for DeviceError {}
 ///
 /// Use [`QuantRS2Device::execute`] to run a PennyLane circuit description
 /// (in JSON or as a [`PennyLaneCircuit`] struct) and get a [`PennyLaneResult`].
+///
+/// A circuit on `n` wires allocates a state vector of `2^n` amplitudes
+/// (16 bytes each), plus probability and real/imaginary result vectors of
+/// `2^n` values each. The device accepts at most [`MAX_DEVICE_WIRES`] wires —
+/// tens of gigabytes at the default — so a service executing untrusted
+/// payloads should lower that bound with [`QuantRS2Device::with_max_wires`].
 pub struct QuantRS2Device {
     simulator: StateVectorSimulator,
+    max_wires: usize,
 }
 
 impl QuantRS2Device {
     /// Create a new device with a default state-vector simulator.
     pub fn new() -> Self {
-        Self {
-            simulator: StateVectorSimulator::new(),
-        }
+        Self::with_simulator(StateVectorSimulator::new())
     }
 
     /// Create a new device with a custom simulator configuration.
     pub fn with_simulator(simulator: StateVectorSimulator) -> Self {
-        Self { simulator }
+        Self {
+            simulator,
+            max_wires: MAX_DEVICE_WIRES,
+        }
+    }
+
+    /// Limit the number of wires this device accepts.
+    ///
+    /// This bounds the `2^n`-amplitude state vector of an `n`-wire circuit.
+    /// Values above [`MAX_DEVICE_WIRES`] are clamped to it.
+    #[must_use]
+    pub fn with_max_wires(mut self, max_wires: usize) -> Self {
+        self.max_wires = max_wires.min(MAX_DEVICE_WIRES);
+        self
+    }
+
+    /// The largest number of wires this device accepts.
+    pub const fn max_wires(&self) -> usize {
+        self.max_wires
     }
 
     /// Execute a [`PennyLaneCircuit`] and return a [`PennyLaneResult`].
     ///
+    /// The circuit's wires are the union of the wires its operations and
+    /// observables act on and the implicit wires `0..num_wires`; observables
+    /// are evaluated on the same wire-to-qubit mapping as the operations.
+    ///
     /// # Errors
     ///
-    /// Returns `DeviceError` if any gate is unsupported, the qubit count is
-    /// not supported by the simulator, or the underlying simulation fails.
+    /// Returns `DeviceError` if any gate is unsupported, the circuit uses more
+    /// wires than [`QuantRS2Device::max_wires`], the qubit count is not
+    /// supported by the simulator, or the underlying simulation fails.
     pub fn execute(&self, circuit: &PennyLaneCircuit) -> Result<PennyLaneResult, DeviceError> {
+        // Validate the untrusted wire count before materializing anything.
+        if circuit.num_wires > self.max_wires {
+            return Err(DeviceError::UnsupportedQubitCount(circuit.num_wires));
+        }
         let num_wires = circuit.num_wires;
 
         // Collect unique wires in sorted order for contiguous qubit mapping.
         // Non-contiguous PennyLane wires (e.g. [3, 7, 12]) are remapped to
         // qubit indices 0, 1, 2 … via WireMap so the simulator stays dense.
-        let mut wires_set: BTreeSet<usize> = BTreeSet::new();
-        for op in &circuit.operations {
-            for &w in &op.wires {
-                wires_set.insert(w);
-            }
-        }
-        // Also include implicit wires 0..num_wires so that observable-only
+        // Implicit wires 0..num_wires are included so that observable-only
         // circuits (no operations) allocate the right number of qubits.
-        for w in 0..num_wires {
+        let mut wires_set: BTreeSet<usize> = (0..num_wires).collect();
+        let explicit_wires = circuit
+            .operations
+            .iter()
+            .flat_map(|op| op.wires.iter())
+            .chain(circuit.observables.iter().flat_map(|obs| obs.wires.iter()));
+        for &w in explicit_wires {
             wires_set.insert(w);
+            if wires_set.len() > self.max_wires {
+                return Err(DeviceError::UnsupportedQubitCount(wires_set.len()));
+            }
         }
         let wires: Vec<usize> = wires_set.into_iter().collect();
 
@@ -420,8 +467,8 @@ impl QuantRS2Device {
         let expval: Vec<f64> = circuit
             .observables
             .iter()
-            .map(|obs| compute_expval(obs, &probabilities, &state_re, &state_im))
-            .collect();
+            .map(|obs| compute_expval(obs, &wire_map, &probabilities, &state_re, &state_im))
+            .collect::<Result<_, _>>()?;
 
         Ok(PennyLaneResult {
             probabilities,
@@ -513,37 +560,36 @@ fn apply_boxed_gate(
 
 /// Compute expectation value for a single observable from probabilities and
 /// state vector amplitudes.
+///
+/// The observable's wire is translated through the same [`WireMap`] as the
+/// operations: using the raw PennyLane wire label as a qubit index gave wrong
+/// results for sparse wires and indexed past the state vector (a panic) for
+/// labels beyond the simulated qubit count.
 fn compute_expval(
     obs: &PennyLaneObservable,
+    wire_map: &WireMap,
     probs: &[f64],
     state_re: &[f64],
     state_im: &[f64],
-) -> f64 {
-    match obs.name.as_str() {
-        "PauliZ" | "Z" => {
-            if let Some(&wire) = obs.wires.first() {
-                pauliz_expval(probs, wire as u32)
-            } else {
-                0.0
-            }
-        }
-        "PauliX" | "X" => {
-            if let Some(&wire) = obs.wires.first() {
-                paulix_expval(state_re, state_im, wire as u32)
-            } else {
-                0.0
-            }
-        }
-        "PauliY" | "Y" => {
-            if let Some(&wire) = obs.wires.first() {
-                pauliy_expval(state_re, state_im, wire as u32)
-            } else {
-                0.0
-            }
-        }
-        "Identity" | "I" => 1.0,
+) -> Result<f64, DeviceError> {
+    let qubit = obs
+        .wires
+        .first()
+        .map(|&wire| {
+            wire_map
+                .wire_to_qubit(wire)
+                .map(|q| q.0)
+                .ok_or(DeviceError::UnknownWire(wire))
+        })
+        .transpose()?;
+
+    Ok(match (obs.name.as_str(), qubit) {
+        ("PauliZ" | "Z", Some(q)) => pauliz_expval(probs, q),
+        ("PauliX" | "X", Some(q)) => paulix_expval(state_re, state_im, q),
+        ("PauliY" | "Y", Some(q)) => pauliy_expval(state_re, state_im, q),
+        ("Identity" | "I", _) => 1.0,
         _ => 0.0,
-    }
+    })
 }
 
 #[cfg(test)]
@@ -729,5 +775,110 @@ mod tests {
             "⟨X⟩ for X|0⟩=|1⟩ should be 0.0, got {}",
             result.expval[0]
         );
+    }
+
+    #[test]
+    fn test_oversized_num_wires_rejected_before_materialization() {
+        let device = QuantRS2Device::new();
+        // Used to expand `0..num_wires` into a multi-gigabyte BTreeSet
+        // before any cap was consulted; must now be rejected up front.
+        let payload = r#"{"num_wires": 2000000000, "operations": [], "observables": []}"#;
+        assert!(device.execute_json(payload).is_err());
+        let circuit = PennyLaneCircuit {
+            num_wires: 33,
+            operations: vec![],
+            observables: vec![],
+        };
+        assert!(device.execute(&circuit).is_err());
+    }
+
+    fn op(name: &str, wires: &[usize]) -> PennyLaneOperation {
+        PennyLaneOperation {
+            name: name.to_string(),
+            wires: wires.to_vec(),
+            params: vec![],
+        }
+    }
+
+    fn obs(name: &str, wire: usize) -> PennyLaneObservable {
+        PennyLaneObservable {
+            name: name.to_string(),
+            wires: vec![wire],
+        }
+    }
+
+    #[test]
+    fn test_observables_use_the_operation_wire_map() {
+        // Sparse wires 3 and 7 map to qubits 0 and 1. Observables used the raw
+        // wire label as the qubit index: ⟨Z_7⟩ read bit 7 of a 2-qubit state
+        // (reporting 1.0 instead of -1.0).
+        let circuit = PennyLaneCircuit {
+            num_wires: 0,
+            operations: vec![op("Hadamard", &[3]), op("PauliX", &[7])],
+            observables: vec![obs("PauliZ", 7), obs("PauliX", 3), obs("PauliZ", 3)],
+        };
+        let result = QuantRS2Device::new()
+            .execute(&circuit)
+            .expect("sparse-wire circuit");
+        assert!((result.expval[0] + 1.0).abs() < 1e-9, "{:?}", result.expval);
+        assert!((result.expval[1] - 1.0).abs() < 1e-9, "{:?}", result.expval);
+        assert!(result.expval[2].abs() < 1e-9, "{:?}", result.expval);
+    }
+
+    #[test]
+    fn test_observable_on_untouched_wire_does_not_panic() {
+        // ⟨X_5⟩ on a 2-wire payload indexed past the 4-amplitude state vector
+        // and panicked; wire 5 is now a fresh |0⟩ qubit of the circuit.
+        let circuit = PennyLaneCircuit {
+            num_wires: 2,
+            operations: vec![op("Hadamard", &[0])],
+            observables: vec![obs("PauliX", 5), obs("PauliZ", 5), obs("PauliY", 5)],
+        };
+        let result = QuantRS2Device::new()
+            .execute(&circuit)
+            .expect("observable on an untouched wire");
+        assert_eq!(result.probabilities.len(), 8);
+        assert!(result.expval[0].abs() < 1e-9, "{:?}", result.expval);
+        assert!((result.expval[1] - 1.0).abs() < 1e-9, "{:?}", result.expval);
+        assert!(result.expval[2].abs() < 1e-9, "{:?}", result.expval);
+    }
+
+    #[test]
+    fn test_max_wires_bounds_every_wire_source() {
+        let device = QuantRS2Device::new().with_max_wires(4);
+        assert_eq!(device.max_wires(), 4);
+        assert_eq!(
+            QuantRS2Device::new().with_max_wires(1000).max_wires(),
+            MAX_DEVICE_WIRES
+        );
+
+        let declared = PennyLaneCircuit {
+            num_wires: 5,
+            operations: vec![],
+            observables: vec![],
+        };
+        assert!(device.execute(&declared).is_err());
+
+        let from_operations = PennyLaneCircuit {
+            num_wires: 2,
+            operations: vec![op("CNOT", &[100, 200]), op("CNOT", &[300, 400])],
+            observables: vec![],
+        };
+        assert!(device.execute(&from_operations).is_err());
+
+        let from_observables = PennyLaneCircuit {
+            num_wires: 4,
+            operations: vec![],
+            observables: vec![obs("PauliZ", 99)],
+        };
+        assert!(device.execute(&from_observables).is_err());
+
+        let within = PennyLaneCircuit {
+            num_wires: 4,
+            operations: vec![op("Hadamard", &[0])],
+            observables: vec![obs("PauliZ", 3)],
+        };
+        let result = device.execute(&within).expect("4 wires within the limit");
+        assert!((result.expval[0] - 1.0).abs() < 1e-9);
     }
 }

@@ -1,0 +1,135 @@
+# COOLJAPAN dependency policy enforcement for the QuantRS2 workspace.
+#
+# Run `cargo deny check` (at minimum `cargo deny check bans`) before releases.
+# See ~/.claude/CLAUDE.md's "Dependency Replacements" table for the full
+# policy: every crate banned below has an `oxi*`/COOLJAPAN-ecosystem
+# replacement that must be used instead (oxiblas, oxicode, oxifft, oxiz,
+# oxisql-sqlite-compat, oxiarc-* for archive/compression formats).
+#
+# `flate2` and `miniz_oxide` are the only banned crates in the graph. They
+# are reachable solely through tytan's OPTIONAL `plotters` feature:
+# quantrs2-tytan -> plotters (bitmap_backend) -> plotters-bitmap -> image 0.24
+# -> png 0.17 -> flate2 -> miniz_oxide (png also uses miniz_oxide directly).
+# They stay banned, but scoped with `wrappers` so that any other dependent
+# still fails this check.
+
+[graph]
+# Check the full dependency graph across every optional feature, not just
+# the default feature set, so a banned crate pulled in only by a non-default
+# feature is still caught.
+all-features = true
+
+[output]
+feature-depth = 1
+
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "`chrono` is flagged as unmaintained; there is no known vulnerability. It is used directly by quantrs2-anneal, quantrs2-core, quantrs2-device, quantrs2-sim and quantrs2-tytan for timestamps, and transitively by scirs2-*, optirs-core, numrs2 and pandrs. It is not replaced in this patch release; remove this entry once the ecosystem has moved off it." },
+    { id = "RUSTSEC-2026-0555", reason = "`chrono-tz` is flagged as unmaintained (all versions); there is no known vulnerability. It is reached only through pandrs (via quantrs2-py); no other quantrs2 crate depends on it, so it cannot be replaced in this patch release. Remove this entry once pandrs drops it." },
+    { id = "RUSTSEC-2026-0192", reason = "`ttf-parser` is flagged as unmaintained; there is no known vulnerability. It is reached only through tytan's OPTIONAL `plotters` feature (plotters -> ab_glyph -> owned_ttf_parser -> ttf-parser), used for rendering plots. It is not replaced in this patch release; remove this entry once plotters moves to a maintained font parser." },
+    { id = "RUSTSEC-2024-0449", reason = "`unsafe-libyaml` is flagged as unmaintained; there is no known vulnerability. It is reached only through `serde_yaml` 0.9 (deprecated), which is pulled in by pandrs (via quantrs2-py), scirs2-metrics (via quantrs2-device) and scirs2-neural. No quantrs2 crate depends on it directly, so it cannot be replaced in this patch release; remove this entry once those upstream crates drop serde_yaml." },
+]
+
+[licenses]
+# Permissive OSS licenses used throughout the Rust/COOLJAPAN ecosystem. Not
+# the focus of this policy file (see `[bans]` below, which is what finding
+# [a9-4] asks for) -- tighten separately if `cargo deny check licenses`
+# should become its own hard release gate.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "Zlib",
+    "CC0-1.0",
+    "Unlicense",
+    "BSL-1.0",
+    # webpki-root-certs (reqwest -> rustls-platform-verifier); also allowed by astrs, celers, oxi3d.
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.8
+exceptions = []
+
+[licenses.private]
+ignore = false
+
+# This is the section finding [a9-4] asks for, enforced by
+# `cargo deny check bans`. Every `deny` entry below corresponds to a row in
+# CLAUDE.md's "Dependency Replacements" table.
+[bans]
+multiple-versions = "warn"
+wildcards = "allow"
+workspace-default-features = "allow"
+external-default-features = "allow"
+allow-workspace = false
+allow = []
+
+deny = [
+    # openblas -> oxiblas
+    #
+    # NOTE: cargo-deny's `deny` list matches crate names *literally* -- there
+    # is no glob/wildcard support (verified empirically: a `{ crate =
+    # "aes*" }` entry against a graph that does contain a crate literally
+    # named `aes` silently matched nothing). So the "openblas*" family from
+    # the policy table is spelled out here as its known concrete crate
+    # names instead of relying on a wildcard that would silently be a no-op.
+    { crate = "openblas", reason = "COOLJAPAN policy: use oxiblas instead (see ~/.claude/CLAUDE.md)" },
+    { crate = "openblas-src", reason = "COOLJAPAN policy: use oxiblas instead (see ~/.claude/CLAUDE.md)" },
+    { crate = "openblas-sys", reason = "COOLJAPAN policy: use oxiblas instead (see ~/.claude/CLAUDE.md)" },
+
+    # bincode -> oxicode
+    { crate = "bincode", reason = "COOLJAPAN policy: use oxicode instead (see ~/.claude/CLAUDE.md)" },
+
+    # rustfft -> oxifft
+    { crate = "rustfft", reason = "COOLJAPAN policy: use oxifft instead (see ~/.claude/CLAUDE.md)" },
+
+    # zip / flate2 / zstd / bzip2 / lz4 / tar / snap / brotli / miniz_oxide -> oxiarc-*
+    { crate = "zip", reason = "COOLJAPAN policy: use oxiarc-* instead (see ~/.claude/CLAUDE.md)" },
+    # Scoped: only reachable via tytan's optional `plotters` feature (png -> flate2).
+    { crate = "flate2", wrappers = ["png"], reason = "COOLJAPAN policy: use oxiarc-* instead (see ~/.claude/CLAUDE.md); allowed only as a dependency of `png`, via tytan's optional `plotters` feature" },
+    { crate = "zstd", reason = "COOLJAPAN policy: use oxiarc-* instead (see ~/.claude/CLAUDE.md)" },
+    { crate = "zstd-safe", reason = "COOLJAPAN policy: use oxiarc-* instead (see ~/.claude/CLAUDE.md); wraps the `zstd-sys` C binding" },
+    { crate = "zstd-sys", reason = "COOLJAPAN policy: use oxiarc-* instead (see ~/.claude/CLAUDE.md); C binding underlying the `zstd`/`zstd-safe` crates" },
+    { crate = "bzip2", reason = "COOLJAPAN policy: use oxiarc-* instead (see ~/.claude/CLAUDE.md)" },
+    { crate = "bzip2-sys", reason = "COOLJAPAN policy: use oxiarc-* instead (see ~/.claude/CLAUDE.md); C binding underlying the `bzip2` crate" },
+    { crate = "lz4", reason = "COOLJAPAN policy: use oxiarc-* instead (see ~/.claude/CLAUDE.md)" },
+    { crate = "lz4-sys", reason = "COOLJAPAN policy: use oxiarc-* instead (see ~/.claude/CLAUDE.md); C binding underlying the `lz4` crate" },
+    { crate = "lz4_flex", reason = "COOLJAPAN policy: use oxiarc-* instead (see ~/.claude/CLAUDE.md); pure-Rust but still routed through oxiarc-* for a single archive/compression front door" },
+    { crate = "tar", reason = "COOLJAPAN policy: use oxiarc-* instead (see ~/.claude/CLAUDE.md)" },
+    { crate = "snap", reason = "COOLJAPAN policy: use oxiarc-* instead (see ~/.claude/CLAUDE.md)" },
+    { crate = "brotli", reason = "COOLJAPAN policy: use oxiarc-* instead (see ~/.claude/CLAUDE.md)" },
+    { crate = "brotli-sys", reason = "COOLJAPAN policy: use oxiarc-* instead (see ~/.claude/CLAUDE.md); C binding underlying the `brotli` crate" },
+    # Scoped: same `plotters` -> png chain as flate2 above.
+    { crate = "miniz_oxide", wrappers = ["flate2", "png"], reason = "COOLJAPAN policy: use oxiarc-* instead (see ~/.claude/CLAUDE.md); allowed only as a dependency of `flate2`/`png`, via tytan's optional `plotters` feature" },
+
+    # Z3 -> oxiz
+    { crate = "z3", reason = "COOLJAPAN policy: use oxiz instead (see ~/.claude/CLAUDE.md)" },
+    { crate = "z3-sys", reason = "COOLJAPAN policy: use oxiz instead (see ~/.claude/CLAUDE.md); C binding underlying the `z3` crate" },
+
+    # rusqlite -> oxisql-sqlite-compat
+    { crate = "rusqlite", reason = "COOLJAPAN policy: use oxisql-sqlite-compat instead (see ~/.claude/CLAUDE.md)" },
+    { crate = "libsqlite3-sys", reason = "COOLJAPAN policy: use oxisql-sqlite-compat instead (see ~/.claude/CLAUDE.md); C binding underlying `rusqlite`" },
+]
+
+# If a future dependency bump pulls one of the crates above in transitively
+# through a legitimate dependency, prefer adding a scoped exception --
+# a `wrappers = [...]` entry on the matching `deny` row above, naming the
+# direct dependent that pulls it in -- over deleting the ban outright. See
+# the suggested-fix note on finding [a9-4] in the wave-1 audit.
+skip = []
+skip-tree = []
+
+[sources]
+unknown-registry = "warn"
+unknown-git = "warn"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
+
+[sources.allow-org]
+github = []
+gitlab = []
+bitbucket = []

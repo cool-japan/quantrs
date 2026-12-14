@@ -943,7 +943,7 @@ impl QuantumRestrictedBoltzmannMachine {
     /// to a JSON file at `path`.
     ///
     /// Returns a [`QbmError::DataError`] if serialization or the file write
-    /// fails. The on-disk format round-trips through [`load_model`].
+    /// fails. The on-disk format round-trips through [`Self::load_model`].
     pub fn save_model(&self, path: &str) -> QbmResult<()> {
         let params = QbmModelParameters {
             num_visible: self.visible_config.num_units,

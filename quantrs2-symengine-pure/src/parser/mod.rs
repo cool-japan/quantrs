@@ -158,17 +158,138 @@ impl Lexer {
     }
 }
 
+/// Maximum nesting depth accepted by [`parse`].
+///
+/// Parentheses, unary signs, `^` exponents and function-call arguments count
+/// together. Deeper input is rejected instead of overflowing the stack.
+pub const MAX_NESTING_DEPTH: usize = 64;
+
+/// Maximum depth of an expression tree accepted by [`parse`].
+///
+/// Capping the depth keeps recursive walks of the result (printing,
+/// evaluation, simplification) within a bounded stack. Long sums do not reach
+/// it: a chain of `+`/`-` operands, or of `*` operands only, whose left-deep
+/// tree would be deeper is built as a balanced tree instead, with the same
+/// operands in the same order and a depth that grows with the logarithm of
+/// its length. Chains that fit keep their left-deep shape.
+pub const MAX_EXPRESSION_DEPTH: usize = 256;
+
+/// Operator joining two operands of an operator chain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChainOp {
+    Add,
+    Mul,
+    Div,
+}
+
+impl ChainOp {
+    fn apply(self, left: Expression, right: Expression) -> Expression {
+        match self {
+            Self::Add => left + right,
+            Self::Mul => left * right,
+            Self::Div => left / right,
+        }
+    }
+}
+
+/// Build the tree of the chain `x0 op1 x1 op2 x2 …` from `first` and the
+/// `(op, operand)` pairs that follow it, each operand with its tree depth.
+///
+/// The chain is built left-deep, as left-associative operators parse, unless
+/// that tree would be deeper than [`MAX_EXPRESSION_DEPTH`]. Then it is built
+/// as a balanced tree when all its operators are `associative`, combining
+/// neighbours pairwise so the operands keep their order, and rejected
+/// otherwise.
+fn build_chain(
+    first: (Expression, usize),
+    rest: Vec<(ChainOp, (Expression, usize))>,
+    associative: ChainOp,
+) -> SymEngineResult<(Expression, usize)> {
+    let left_deep_depth = rest.iter().fold(first.1, |depth, (_, (_, operand_depth))| {
+        depth.max(*operand_depth).saturating_add(1)
+    });
+    let balanced =
+        left_deep_depth > MAX_EXPRESSION_DEPTH && rest.iter().all(|&(op, _)| op == associative);
+    if !balanced {
+        let (mut expr, mut depth) = first;
+        for (op, (operand, operand_depth)) in rest {
+            depth = node_depth(depth.max(operand_depth))?;
+            expr = op.apply(expr, operand);
+        }
+        return Ok((expr, depth));
+    }
+
+    let mut level: Vec<(Expression, usize)> = std::iter::once(first)
+        .chain(rest.into_iter().map(|(_, operand)| operand))
+        .collect();
+    while level.len() > 1 {
+        let mut next = Vec::with_capacity(level.len().div_ceil(2));
+        let mut pending = level.into_iter();
+        while let Some((left, left_depth)) = pending.next() {
+            match pending.next() {
+                Some((right, right_depth)) => next.push((
+                    associative.apply(left, right),
+                    node_depth(left_depth.max(right_depth))?,
+                )),
+                None => next.push((left, left_depth)),
+            }
+        }
+        level = next;
+    }
+    level
+        .pop()
+        .ok_or_else(|| SymEngineError::parse("empty operator chain"))
+}
+
+/// Depth of an expression node whose deepest child has depth `child_depth`
+/// (leaves have depth 1), rejecting trees deeper than [`MAX_EXPRESSION_DEPTH`].
+fn node_depth(child_depth: usize) -> SymEngineResult<usize> {
+    let depth = child_depth.saturating_add(1);
+    if depth > MAX_EXPRESSION_DEPTH {
+        return Err(SymEngineError::parse(format!(
+            "expression nested deeper than {MAX_EXPRESSION_DEPTH} levels"
+        )));
+    }
+    Ok(depth)
+}
+
 /// Parser for mathematical expressions
+///
+/// Every parse function returns the parsed expression with the depth of its
+/// tree.
 struct Parser {
     lexer: Lexer,
     current: Token,
+    /// Current nesting depth (see [`MAX_NESTING_DEPTH`])
+    depth: usize,
 }
 
 impl Parser {
     fn new(input: &str) -> SymEngineResult<Self> {
         let mut lexer = Lexer::new(input);
         let current = lexer.next_token()?;
-        Ok(Self { lexer, current })
+        Ok(Self {
+            lexer,
+            current,
+            depth: 0,
+        })
+    }
+
+    /// Run `parse` one nesting level deeper, failing once the input nests
+    /// deeper than [`MAX_NESTING_DEPTH`].
+    fn nested<T>(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> SymEngineResult<T>,
+    ) -> SymEngineResult<T> {
+        if self.depth >= MAX_NESTING_DEPTH {
+            return Err(SymEngineError::parse(format!(
+                "input nested deeper than {MAX_NESTING_DEPTH} levels"
+            )));
+        }
+        self.depth += 1;
+        let result = parse(self);
+        self.depth -= 1;
+        result
     }
 
     fn advance(&mut self) -> SymEngineResult<()> {
@@ -188,91 +309,90 @@ impl Parser {
     }
 
     /// Parse a complete expression
-    fn parse_expression(&mut self) -> SymEngineResult<Expression> {
+    fn parse_expression(&mut self) -> SymEngineResult<(Expression, usize)> {
         self.parse_additive()
     }
 
     /// Parse additive expressions: a + b, a - b
-    fn parse_additive(&mut self) -> SymEngineResult<Expression> {
-        let mut left = self.parse_multiplicative()?;
+    fn parse_additive(&mut self) -> SymEngineResult<(Expression, usize)> {
+        let first = self.parse_multiplicative()?;
+        let mut rest = Vec::new();
 
         loop {
             match &self.current {
                 Token::Plus => {
                     self.advance()?;
-                    let right = self.parse_multiplicative()?;
-                    left = left + right;
+                    rest.push((ChainOp::Add, self.parse_multiplicative()?));
                 }
                 Token::Minus => {
                     self.advance()?;
-                    let right = self.parse_multiplicative()?;
-                    left = left - right;
+                    let (right, right_depth) = self.parse_multiplicative()?;
+                    // `a - b` is built as `a + (-b)`.
+                    rest.push((ChainOp::Add, (right.neg(), node_depth(right_depth)?)));
                 }
                 _ => break,
             }
         }
 
-        Ok(left)
+        build_chain(first, rest, ChainOp::Add)
     }
 
     /// Parse multiplicative expressions: a * b, a / b
-    fn parse_multiplicative(&mut self) -> SymEngineResult<Expression> {
-        let mut left = self.parse_power()?;
+    fn parse_multiplicative(&mut self) -> SymEngineResult<(Expression, usize)> {
+        let first = self.parse_power()?;
+        let mut rest = Vec::new();
 
         loop {
-            match &self.current {
-                Token::Star => {
-                    self.advance()?;
-                    let right = self.parse_power()?;
-                    left = left * right;
-                }
-                Token::Slash => {
-                    self.advance()?;
-                    let right = self.parse_power()?;
-                    left = left / right;
-                }
+            let op = match &self.current {
+                Token::Star => ChainOp::Mul,
+                Token::Slash => ChainOp::Div,
                 _ => break,
-            }
+            };
+            self.advance()?;
+            rest.push((op, self.parse_power()?));
         }
 
-        Ok(left)
+        // Only a product without `/` is regrouped: `/` does not commute with
+        // `*` for non-commuting symbols.
+        build_chain(first, rest, ChainOp::Mul)
     }
 
     /// Parse power expressions: a ^ b (right associative)
-    fn parse_power(&mut self) -> SymEngineResult<Expression> {
-        let base = self.parse_unary()?;
+    fn parse_power(&mut self) -> SymEngineResult<(Expression, usize)> {
+        let (base, base_depth) = self.parse_unary()?;
 
         if matches!(self.current, Token::Caret) {
             self.advance()?;
-            let exp = self.parse_power()?; // Right associative
-            Ok(base.pow(&exp))
+            let (exp, exp_depth) = self.nested(Self::parse_power)?; // Right associative
+            let depth = node_depth(base_depth.max(exp_depth))?;
+            Ok((base.pow(&exp), depth))
         } else {
-            Ok(base)
+            Ok((base, base_depth))
         }
     }
 
     /// Parse unary expressions: -a, +a
-    fn parse_unary(&mut self) -> SymEngineResult<Expression> {
+    fn parse_unary(&mut self) -> SymEngineResult<(Expression, usize)> {
         match &self.current {
             Token::Minus => {
                 self.advance()?;
-                let expr = self.parse_unary()?;
-                Ok(expr.neg())
+                let (expr, expr_depth) = self.nested(Self::parse_unary)?;
+                Ok((expr.neg(), node_depth(expr_depth)?))
             }
             Token::Plus => {
                 self.advance()?;
-                self.parse_unary()
+                self.nested(Self::parse_unary)
             }
             _ => self.parse_primary(),
         }
     }
 
     /// Parse primary expressions: numbers, variables, function calls, parentheses
-    fn parse_primary(&mut self) -> SymEngineResult<Expression> {
+    fn parse_primary(&mut self) -> SymEngineResult<(Expression, usize)> {
         match self.current.clone() {
             Token::Number(n) => {
                 self.advance()?;
-                Expression::float(n)
+                Ok((Expression::float(n)?, 1))
             }
             Token::Identifier(name) => {
                 self.advance()?;
@@ -282,14 +402,14 @@ impl Parser {
                     self.parse_function_call(&name)
                 } else {
                     // It's a variable or constant
-                    Ok(Self::get_constant_or_symbol(&name))
+                    Ok((Self::get_constant_or_symbol(&name), 1))
                 }
             }
             Token::LParen => {
                 self.advance()?;
-                let expr = self.parse_expression()?;
+                let inner = self.nested(Self::parse_expression)?;
                 self.expect(Token::RParen)?;
-                Ok(expr)
+                Ok(inner)
             }
             _ => Err(SymEngineError::parse(format!(
                 "unexpected token: {:?}",
@@ -299,21 +419,31 @@ impl Parser {
     }
 
     /// Parse a function call: func(args...)
-    fn parse_function_call(&mut self, name: &str) -> SymEngineResult<Expression> {
+    fn parse_function_call(&mut self, name: &str) -> SymEngineResult<(Expression, usize)> {
         self.expect(Token::LParen)?;
 
         let mut args = Vec::new();
+        let mut args_depth = 0;
         if !matches!(self.current, Token::RParen) {
-            args.push(self.parse_expression()?);
-            while matches!(self.current, Token::Comma) {
+            loop {
+                let (arg, arg_depth) = self.nested(Self::parse_expression)?;
+                args_depth = args_depth.max(arg_depth);
+                args.push(arg);
+                if !matches!(self.current, Token::Comma) {
+                    break;
+                }
                 self.advance()?;
-                args.push(self.parse_expression()?);
             }
         }
 
         self.expect(Token::RParen)?;
 
-        // Match known functions
+        let depth = node_depth(args_depth)?;
+        Ok((Self::apply_function(name, &args)?, depth))
+    }
+
+    /// Apply a known function to its parsed arguments.
+    fn apply_function(name: &str, args: &[Expression]) -> SymEngineResult<Expression> {
         match name {
             "sin" => {
                 if args.len() != 1 {
@@ -432,14 +562,17 @@ impl Parser {
 /// ```
 ///
 /// # Errors
-/// Returns `SymEngineError::ParseError` if the input is not a valid expression.
+/// Returns `SymEngineError::ParseError` if the input is not a valid expression,
+/// nests deeper than [`MAX_NESTING_DEPTH`] levels (parentheses, unary signs,
+/// `^` exponents, function arguments), or builds an expression tree deeper
+/// than [`MAX_EXPRESSION_DEPTH`] levels.
 pub fn parse(input: &str) -> SymEngineResult<Expression> {
     if input.trim().is_empty() {
         return Err(SymEngineError::parse("empty expression"));
     }
 
     let mut parser = Parser::new(input)?;
-    let expr = parser.parse_expression()?;
+    let (expr, _) = parser.parse_expression()?;
 
     // Ensure we consumed all input
     if !matches!(parser.current, Token::Eof) {

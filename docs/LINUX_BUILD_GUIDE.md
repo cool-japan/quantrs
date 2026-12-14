@@ -1,103 +1,57 @@
-# Build Notes: quantrs2-symengine-sys on Linux (CUDA)
+# Building QuantRS2 on Linux
 
-This document describes how to build and link `quantrs2-symengine-sys` on a typical Linux system with CUDA support.
+The commands below use Debian/Ubuntu package names. A default build is pure Rust apart from a C compiler.
 
-## 1. System dependencies
+## 1. Prerequisites
 
-Install core packages:
+- Rust toolchain, version 1.86.0 or newer (`rust-version` in the root `Cargo.toml`; edition 2021), e.g. via [rustup](https://rustup.rs).
+- A C compiler (`build-essential`). The HTTPS client (`reqwest` with `rustls`, crypto provider `aws-lc-rs`) compiles `aws-lc-sys`, and `quantrs2-tytan` depends on `reqwest` unconditionally.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y \
-  build-essential cmake ninja-build pkg-config git \
-  clang-14 libclang-14-dev libclang1-14 llvm-14-dev \
-  libgmp-dev libmpfr-dev
+sudo apt-get install -y build-essential
 ```
 
-Notes:
+No SymEngine, GMP, MPFR, libclang or bindgen setup is needed. The C SymEngine bindings crate (`quantrs2-symengine-sys`) no longer exists; symbolic maths uses the pure-Rust `quantrs2-symengine-pure`.
 
-* We use LLVM/Clang 14 for compatibility (`bindgen` requires the C API `libclang.so`).
-* Other versions (e.g. LLVM 16/18 on newer distros) also work, but adjust `LIBCLANG_PATH` accordingly.
-
-CUDA toolkit is optional but recommended if GPU acceleration is needed:
+## 2. Build and test
 
 ```bash
-sudo apt-get install -y nvidia-cuda-toolkit
+cargo build --workspace
+cargo nextest run --workspace      # requires cargo-nextest
 ```
 
-## 2. Build SymEngine from source
+## 3. Additional requirements for `--all-features`
 
-If `libsymengine-dev` is not available in your distribution:
+`cargo build --workspace --all-features` also builds the optional parts below.
+
+- Python bindings (`quantrs2-py`, and the `python` feature of `quantrs2-core`; pyo3 with `abi3-py39`): Python 3.9 or newer and its development files.
+  ```bash
+  sudo apt-get install -y python3 python3-dev
+  ```
+  Without Python, the `pyo3-ffi` build script fails with `no Python 3.x interpreter found`.
+- OpenCL GPU samplers (`gpu` feature of `quantrs2-tytan`, via the `ocl` crate): an OpenCL ICD loader at build time and an OpenCL driver at run time.
+  ```bash
+  sudo apt-get install -y ocl-icd-opencl-dev   # build time
+  sudo apt-get install -y pocl-opencl-icd      # CPU driver; or install your GPU vendor's ICD
+  ```
+  Without the loader, linking fails with `cannot find -lOpenCL`.
+
+## 4. Python wheel
+
+`py/pyproject.toml` uses `maturin` as its build backend:
 
 ```bash
-git clone --depth=1 https://github.com/symengine/symengine.git
-cd symengine
-cmake -S . -B build -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DBUILD_SHARED_LIBS=ON \
-  -DWITH_GMP=ON \
-  -DWITH_MPFR=ON \
-  -DWITH_OPENMP=ON
-ninja -C build
-sudo ninja -C build install
-sudo ldconfig
-cd ..
+pip install maturin
+cd py
+maturin build --release        # wheel is written to target/wheels
+# or: maturin develop --release  (install into the active virtualenv)
 ```
 
-This installs `libsymengine.so` under `/usr/local/lib` and headers under `/usr/local/include/symengine`.
+## 5. Common errors
 
-Verify installation:
-
-```bash
-test -f /usr/local/include/symengine/cwrapper.h && echo "SymEngine headers OK"
-ldconfig -p | grep symengine
-```
-
-## 3. Environment variables for Rust build
-
-Ensure `bindgen` can locate libclang and headers:
-
-```bash
-# Point to LLVM 14's libclang
-export LIBCLANG_PATH=/usr/lib/llvm-14/lib
-export LD_LIBRARY_PATH=$LIBCLANG_PATH:/usr/local/lib:/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH
-
-# Ensure SymEngine headers are visible
-export BINDGEN_EXTRA_CLANG_ARGS="-I/usr/local/include -I/usr/include"
-
-# Optional explicit hints
-export SYMENGINE_DIR=/usr/local
-export GMP_DIR=/usr
-export MPFR_DIR=/usr
-```
-
-Check:
-
-```bash
-ls $LIBCLANG_PATH/libclang*.so*
-ls /usr/local/include/symengine/cwrapper.h
-```
-
-## 4. Build the Rust crate
-
-```bash
-cd quantrs/quantrs2-symengine-sys
-cargo clean
-RUST_BACKTRACE=1 cargo build -vv
-```
-
-## 5. Common pitfalls
-
-* **Error: `Unable to find libclang`**
-  → `libclang.so` is missing. Install `libclang-XX-dev` and set `LIBCLANG_PATH=/usr/lib/llvm-XX/lib`.
-
-* **Error: `fatal error: 'symengine/cwrapper.h' file not found`**
-  → SymEngine headers not installed. Build and install from source.
-
-* **Error: `fatal error: 'stddef.h' file not found`**
-  → Python’s bundled `libclang` lacks builtin headers. Always use system LLVM (`apt install clang-XX libclang-XX-dev`).
-
----
-
-With these steps, `quantrs2-symengine-sys` should compile cleanly on Linux with CUDA-enabled environments.
-
+| Error | Cause and fix |
+|---|---|
+| `no Python 3.x interpreter found` | Install `python3` and `python3-dev` |
+| `cannot find -lOpenCL` | Install `ocl-icd-opencl-dev`, or build without the `gpu` feature |
+| `linker cc not found` / `aws-lc-sys` build failure | Install `build-essential` |

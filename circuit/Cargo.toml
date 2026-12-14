@@ -7,7 +7,7 @@ rust-version.workspace = true
 repository.workspace = true
 license.workspace = true
 keywords = ["quantum", "computing", "circuit", "gates", "qasm"]
-categories = ["science", "simulation"]
+categories = ["science::quantum-computing", "simulation"]
 description = "Quantum circuit representation and DSL for the QuantRS2 framework"
 readme = "README.md"
 
@@ -28,8 +28,6 @@ scirs2-linalg.workspace = true
 scirs2-optimize.workspace = true
 serde_json.workspace = true
 petgraph.workspace = true
-pest.workspace = true
-pest_derive.workspace = true
 regex.workspace = true
 oxicode.workspace = true
 # rayon.workspace = true                # REMOVED: Use scirs2_core::parallel_ops (SciRS2 POLICY)

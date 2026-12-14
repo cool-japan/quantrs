@@ -1,8 +1,37 @@
 # QuantRS2 Roadmap
 
-## Current Version: 0.2.1
+## Current Version: 0.2.2
 
-## v0.2.1 (in progress, branch: 0.2.1)
+## v0.2.2 (released 2026-12-14)
+
+- [x] **Security hardening of untrusted-input parsers** — OpenQASM 2.0 import, OpenQASM 3.0 parser (nesting/expression depth limits, linear lexer, `if`/`while` condition fix), enhanced QASM compiler, PennyLane device (`MAX_DEVICE_WIRES`, `with_max_wires`), Stim parser/executor/DEM (`StimParseLimits`, `from_str_with_limits`), symengine-pure parser/serializer, and Tytan problem DSL now return errors instead of stack overflow, panic, or unbounded allocation.
+- [x] **`quantrs2` facade `device` feature** — `quantrs2-device` is now pulled in with its `scheduling`, `scirs2` and `security` features, so `device` and `full` build again.
+- [x] **Python `__version__`** — Python packages report the release version (native module reads `CARGO_PKG_VERSION`).
+- [x] **x25519-dalek advisory** — `x25519-dalek` 2.0.1 → 3.0.0 (replaces `curve25519-dalek` 4.1.3, RUSTSEC-2026-0620).
+- [x] **rustdoc link fixes** — 31 intra-doc links fixed; `cargo doc` builds with `-D warnings`.
+- [x] **`quantrs2-device` README** — `security` feature description corrected.
+- [x] **Unused `pest` / `pest_derive` removed from `quantrs2-circuit`** — they pulled `psm` (C and assembly) into the default build.
+- [x] **Quiet `quantrs2` build script** — informational `cargo:warning` lines only with `CARGO_TERM_VERBOSE`.
+- [x] **Dependency updates** — SciRS2 0.6.6, pyo3 0.30.1 (abi3-py39, Python >= 3.9), oxiarc 0.4.2, raised minimum versions of other workspace dependencies.
+
+### Discovered follow-ups (2026-12-14)
+
+- [ ] **QASM 2.0 import** — multiple `qreg`s map to overlapping `QubitId`s; multi-line `gate` definitions fail to import.
+- [ ] **QASM 3.0 parser** — operator chains longer than 256 operands are rejected (symengine-pure and the Tytan DSL build balanced trees instead).
+- [ ] **Stim** — `QUBIT_COORDS` takes the qubit from its parenthesised argument (Stim puts the coordinates there); `DetectorErrorModel::from_circuit` is still a stub.
+- [ ] **PennyLane** — circuits needing more than 10 wires cannot use the `DynamicCircuit` path (11 wires unsupported).
+- [ ] **symengine-pure** — `to_bytes`/`from_bytes` is lossy for compound expressions.
+- [ ] **Tytan DSL** — the lexer rejects `=`; constraint lists fail across newlines; the `sum`/`forall` examples do not parse; penalty cross-terms are only expanded for Variable×Variable (constraints with more than 2 terms are incomplete).
+- [ ] **`quantrs2-device` features** — does not compile without its default `scheduling`/`scirs2`/`security` features (the facade, py and examples now enable them explicitly); its `security` feature enables `aes-gcm`/`x25519-dalek`, which no code uses.
+- [ ] **Pure Rust default build of `quantrs2-tytan`** — tytan depends on `reqwest` unconditionally (the `sampler::hardware` clients), and reqwest's `rustls` feature uses the `aws-lc-rs` crypto provider, so tytan's default build compiles C (`aws-lc-sys`). Making the HTTP clients an off-by-default feature changes the default API, so it belongs in a minor release. (`quantrs2-device` and `quantrs2-anneal` use reqwest only behind their off-by-default cloud features.)
+- [ ] **Leftover macOS link directives** — `sim/build.rs` links the Accelerate framework and `libc++`, `core/build.rs` links `libc++`, and the `circuit`/`tytan`/`examples` build scripts set `CXXFLAGS`; nothing calls into them since the C SymEngine/OpenBLAS dependencies were removed.
+- [ ] **Unused dependencies** — cargo-machete reports unused dependencies in core, circuit, ml, tytan, device, py and examples; `py/wasm/` has a Cargo.toml but no sources.
+- [ ] **Slow tests** — `ml/tests/qml_core_regression.rs` (minutes in debug builds under load) and `circuit` `solovay_kitaev` tests (~100 s).
+- [ ] **Dependencies** — unmaintained dependencies (chrono, chrono-tz, ttf-parser, unsafe-libyaml) are ignored in `deny.toml` with reasons; 58 dependencies have newer (some major) releases not taken in 0.2.2.
+- [ ] **`quantrs2_sim::telemetry::benchmark_telemetry`** — writes its export to `./test_telemetry_export` in the caller's working directory, so the `sim` test that calls it writes into the source tree; the 1.2 MB `sim/test_telemetry_export/telemetry.json` it produced is tracked in git and shipped in the `quantrs2-sim` package. Export to a directory under `std::env::temp_dir()` instead and remove the tracked file.
+- [ ] **Leftover files in published packages** — `anneal/src/comprehensive_integration_testing.rs.backup`, the `*.rs.disabled` / `*.rs.ignore` tests and benches of `device`, `ml` and `tytan`, and the `test_*.py` scripts at the top of `core` are packaged; add `exclude` (or `include`) lists. Not packaged but tracked in git: the compiled `examples/src/bin/ultrathink_simple_demo` (Mach-O executable) and `py/.coverage`.
+
+## v0.2.1 (released 2026-08-30)
 
 ### Stub-resolution cycle (2026-06-21)
 

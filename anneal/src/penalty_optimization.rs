@@ -86,7 +86,7 @@ impl PenaltyOptimizer {
     /// Register a problem constraint. Registered constraints are checked
     /// against every sample in [`Self::optimize_ising_penalties`] /
     /// [`Self::optimize_qubo_penalties`], and their real violation rates
-    /// drive [`Self::update_constraint_penalties`].
+    /// drive `Self::update_constraint_penalties`.
     pub fn add_constraint(&mut self, constraint: Constraint) {
         self.constraints.push(constraint);
     }

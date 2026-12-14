@@ -5,6 +5,14 @@
 
 QuantRS2-ML is the comprehensive quantum machine learning library of the [QuantRS2](https://github.com/cool-japan/quantrs) quantum computing framework, providing cutting-edge quantum algorithms, hybrid architectures, and industry-specific applications for next-generation artificial intelligence and data science.
 
+## Version 0.2.2
+
+Released: 2026-12-14
+
+- SciRS2 upgraded to v0.6.6.
+- crates.io category changed from `science` to `science::quantum-computing`.
+- Dependency updates (workspace minimum versions raised).
+
 ## Version 0.2.1
 
 Released: 2026-08-30
@@ -70,7 +78,7 @@ The `quantrs2-ml` crate is included in the main QuantRS2 workspace. To use it in
 
 ```toml
 [dependencies]
-quantrs2-ml = "0.2.1"
+quantrs2-ml = "0.2.2"
 ```
 
 ## Usage Examples
@@ -180,7 +188,7 @@ The `quantrs2-ml` crate supports GPU acceleration for quantum machine learning t
 
 ```toml
 [dependencies]
-quantrs2-ml = { version = "0.2.1", features = ["gpu"] }
+quantrs2-ml = { version = "0.2.2", features = ["gpu"] }
 ```
 
 ## License

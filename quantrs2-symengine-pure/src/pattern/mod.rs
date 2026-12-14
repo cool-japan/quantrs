@@ -426,8 +426,8 @@ fn is_imaginary_times_real(factors: &[Expression]) -> bool {
 /// `I * real` (in any factor order, and optionally negated as a whole),
 /// where `real` contains no nested occurrence of `I`.
 ///
-/// This walks the real `RecExpr` structure (via [`flatten_factors`] and
-/// [`contains_symbol`]) rather than matching substrings of
+/// This walks the real `RecExpr` structure (via `flatten_factors` and
+/// `contains_symbol`) rather than matching substrings of
 /// `expr.to_string()` (the previous implementation), which produced false
 /// positives on compound expressions such as `x*I + y`: that expression's
 /// string form `"(+ (* x I) y)"` contains the substring `"(* x I)"` even

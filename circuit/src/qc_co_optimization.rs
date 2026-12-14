@@ -619,7 +619,7 @@ impl HybridOptimizer {
     /// Optimize a hybrid quantum-classical problem.
     ///
     /// The concrete update rule performed each iteration depends on
-    /// [`Self::algorithm`] — see [`Self::active_parameter_mask`] for exactly
+    /// [`Self::algorithm`] — see `Self::active_parameter_mask` for exactly
     /// how each [`HybridOptimizationAlgorithm`] variant differs from plain
     /// full-batch gradient descent. [`HybridOptimizationAlgorithm::Custom`]
     /// names an algorithm this optimizer does not implement and is rejected

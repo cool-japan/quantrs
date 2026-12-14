@@ -1058,7 +1058,7 @@ impl StateVectorSimulator {
     /// Initialize state with specified number of qubits in |0...0⟩
     ///
     /// Allocates a fresh `2^num_qubits` amplitude vector set to the
-    /// computational-basis state |0...0⟩ and stores it in [`Self::current_state`].
+    /// computational-basis state |0...0⟩ and stores it in `Self::current_state`.
     pub fn initialize_state(&mut self, num_qubits: usize) -> QuantRS2Result<()> {
         if num_qubits == 0 {
             return Err(QuantRS2Error::InvalidInput(
