@@ -1,6 +1,6 @@
 # Building and Testing QuantRS2 on macOS
 
-This document covers platform-specific information for building and testing QuantRS2 on macOS (verified on Apple Silicon). A default build is pure Rust; nothing has to be installed beyond the Rust toolchain and the Xcode command line tools.
+This document covers platform-specific information for building and testing QuantRS2 on macOS (verified on Apple Silicon). A default build needs nothing beyond the Rust toolchain and the Xcode command line tools. It is pure Rust except for `aws-lc-sys`, the C crypto library behind the HTTPS client of `quantrs2-tytan`, which is built from bundled sources with the Xcode C compiler.
 
 ## Prerequisites
 

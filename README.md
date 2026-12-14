@@ -38,7 +38,7 @@ QuantRS2 (`/kwɒntərz tu:/`) is a comprehensive Rust-based quantum computing fr
 
 ## Features
 
-- **100% Pure Rust**: No C/C++/Fortran dependencies - builds seamlessly on all platforms without external library requirements
+- **Pure Rust**: No C/C++/Fortran libraries to install. With default features, every published crate except `quantrs2-tytan` compiles no C code. The HTTPS clients — built unconditionally in `quantrs2-tytan` (and so in the Python bindings), and behind the optional cloud features of `quantrs2-device` and `quantrs2-anneal` — use reqwest's rustls stack, whose crypto provider compiles the bundled C library `aws-lc-sys` (tracked in [TODO.md](TODO.md))
 - **Type-Safe Quantum Circuits**: Using Rust's const generics for compile-time verification of qubit counts and operations
 - **High Performance**: Leveraging SIMD, multi-threading, tensor networks, and optional GPU acceleration for efficient simulation
 - **SciRS2 Integration**: Deep integration with Scientific Rust (SciRS2) for enhanced numerical computing, memory management, and SIMD operations
@@ -283,13 +283,13 @@ cargo clippy --all -- -D warnings
 
 #### Building on macOS (Apple Silicon)
 
-QuantRS2 v0.2.2 is **Pure Rust** and builds seamlessly on macOS (both Intel and Apple Silicon):
+QuantRS2 builds on macOS (both Intel and Apple Silicon) with the Rust toolchain and the Xcode command-line tools:
 
 ```bash
 cargo build --release
 ```
 
-No external C/C++ dependencies are required. The project uses:
+No C/C++ libraries need to be installed; the only C code in the default build is `aws-lc-sys`, which the HTTPS client of `quantrs2-tytan` pulls in and which is built from bundled sources with the Xcode C compiler (see [docs/MACOS_BUILD_GUIDE.md](docs/MACOS_BUILD_GUIDE.md)). The project uses:
 - **OxiBLAS**: Pure Rust BLAS implementation (no OpenBLAS/LAPACK)
 - **SciRS2**: Pure Rust scientific computing library
 - **quantrs2-symengine-pure**: Pure Rust symbolic computation
@@ -417,12 +417,12 @@ cargo test --features "parallel,scirs,plotters"
 
 ### Platform-Specific Notes
 
-#### All Platforms (Pure Rust)
+#### macOS and Linux
 
-QuantRS2 v0.2.2 is **100% Pure Rust** and supports `--all-features` on all platforms:
+`--all-features` builds and tests on macOS and Linux. On Linux, install a C compiler, Python 3 with its development files (for the Python bindings) and an OpenCL ICD loader and driver (for the `gpu` feature of `quantrs2-tytan`) first — see [docs/LINUX_BUILD_GUIDE.md](docs/LINUX_BUILD_GUIDE.md):
 
 ```bash
-# ✅ Works on all platforms (macOS, Linux, Windows)
+# Linux: sudo apt-get install -y build-essential python3 python3-dev ocl-icd-opencl-dev pocl-opencl-icd
 cargo test --all-features
 
 # Or for specific feature sets

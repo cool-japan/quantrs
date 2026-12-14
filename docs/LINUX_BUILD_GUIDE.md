@@ -1,6 +1,6 @@
 # Building QuantRS2 on Linux
 
-The commands below use Debian/Ubuntu package names. A default build is pure Rust apart from a C compiler.
+The commands below use Debian/Ubuntu package names. A default build is pure Rust except for `aws-lc-sys`, the C crypto library behind the HTTPS client of `quantrs2-tytan`, so it needs a C compiler.
 
 ## 1. Prerequisites
 

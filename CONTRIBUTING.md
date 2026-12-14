@@ -90,8 +90,9 @@ Rules:
 
 These policies are **mandatory**. They exist to keep the entire QuantRS2
 ecosystem 100% Pure Rust (no C, C++, or Fortran at runtime under default
-features) and to maintain a consistent dependency set across all COOLJAPAN
-projects.
+features; the one remaining exception, `aws-lc-sys` in `quantrs2-tytan`, is
+tracked in `TODO.md`) and to maintain a consistent dependency set across all
+COOLJAPAN projects.
 
 ### Forbidden Dependencies and Their Replacements
 
