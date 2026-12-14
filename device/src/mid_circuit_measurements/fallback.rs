@@ -177,7 +177,7 @@ fn solve_linear_system(a: &Array2<f64>, b: &Array1<f64>) -> Result<Array1<f64>, 
 
 /// Fallback linear regression implementation: real ordinary-least-squares
 /// fitting via the normal equations (`(X^T X) beta = X^T y`, solved with
-/// [`solve_linear_system`]), not a no-op. The design matrix is augmented
+/// `solve_linear_system`), not a no-op. The design matrix is augmented
 /// with a column of ones so the intercept is fitted along with the feature
 /// coefficients.
 pub struct LinearRegression {

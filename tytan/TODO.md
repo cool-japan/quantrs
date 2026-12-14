@@ -1,5 +1,10 @@
 # quantrs2-tytan Roadmap
 
+## v0.2.2 (released 2026-12-14)
+
+- [x] **Problem DSL untrusted-input limits** (`src/problem_dsl/parser.rs`): nesting limited to `MAX_DSL_NESTING_DEPTH` (64) and expression trees to `MAX_DSL_EXPRESSION_DEPTH` (256); long `+`/`-` and `*`-only chains are built as balanced trees; regression tests in `tests/problem_dsl_limits.rs`.
+- [x] SciRS2 upgraded to v0.6.6; crates.io category `science::quantum-computing`.
+
 ## v0.2.0 (released 2026-06-06)
 
 - [x] **Advanced samplers** (`src/sampler/`): `TabuSampler` (FIFO-ring tabu search, O(n) incremental ΔE, aspiration + restart-from-best); `SBSampler` (Toshiba Simulated Bifurcation, Ballistic + Discrete variants, symplectic Euler); `PopulationAnnealingSampler` (Hukushima–Iba population annealing with importance-weighted resampling).

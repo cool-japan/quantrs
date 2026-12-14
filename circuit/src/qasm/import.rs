@@ -11,6 +11,19 @@ use std::collections::HashMap;
 
 // ─── expression evaluator ───────────────────────────────────────────────────
 
+// Max recursion depth for angle expressions; stack-overflow guard.
+const MAX_EXPR_DEPTH: usize = 256;
+
+/// Largest register size accepted by [`qasm_to_gates`].
+///
+/// Qubit indices are stored as `QubitId(u32)`, so a larger register would
+/// silently alias indices.
+const MAX_REGISTER_SIZE: usize = u32::MAX as usize;
+
+fn eval_expr(raw: &str) -> Result<f64, QasmError> {
+    eval_expr_depth(raw, 0)
+}
+
 /// Evaluate a simple QASM 2.0 angle expression to an `f64`.
 ///
 /// Handles:
@@ -20,7 +33,12 @@ use std::collections::HashMap;
 /// - Unary `-`
 ///
 /// Anything more complex returns `ExpressionError`.
-fn eval_expr(raw: &str) -> Result<f64, QasmError> {
+fn eval_expr_depth(raw: &str, depth: usize) -> Result<f64, QasmError> {
+    if depth > MAX_EXPR_DEPTH {
+        return Err(QasmError::ExpressionError(format!(
+            "angle expression nested deeper than {MAX_EXPR_DEPTH} levels"
+        )));
+    }
     let s = raw.trim();
 
     // Direct float/int
@@ -36,7 +54,7 @@ fn eval_expr(raw: &str) -> Result<f64, QasmError> {
     // Unary minus: -expr
     if let Some(rest) = s.strip_prefix('-') {
         if !rest.contains('-') && !rest.contains('+') {
-            return eval_expr(rest).map(|v| -v);
+            return eval_expr_depth(rest, depth + 1).map(|v| -v);
         }
     }
 
@@ -44,43 +62,47 @@ fn eval_expr(raw: &str) -> Result<f64, QasmError> {
     // We handle a single binary op to cover common Qiskit outputs like `pi/2`, `2*pi`
     // Search right-to-left so that `-pi/2` splits as `(-pi) (/) (2)`.
     // Precedence: first try low-precedence +/- (rightmost), then */
-    let chars: Vec<char> = s.chars().collect();
-    let mut depth = 0i32;
+    //
+    // The scan works on bytes: every operator and parenthesis is ASCII, so a
+    // split index is always a UTF-8 character boundary (indexing `s` with
+    // positions from `chars()` would panic on non-ASCII input), and no
+    // per-level copy of the input is kept alive across the recursion.
+    // `paren_depth` must stay distinct from the recursion `depth` parameter.
+    let bytes = s.as_bytes();
+    let mut paren_depth = 0i32;
 
     // Addition/subtraction (low precedence) — search right-to-left
-    for i in (1..chars.len()).rev() {
-        match chars[i] {
-            ')' => depth += 1,
-            '(' => depth -= 1,
-            '+' | '-' if depth == 0 => {
+    for i in (1..bytes.len()).rev() {
+        match bytes[i] {
+            b')' => paren_depth += 1,
+            b'(' => paren_depth -= 1,
+            op @ (b'+' | b'-') if paren_depth == 0 => {
                 let lhs = &s[..i];
                 let rhs = &s[i + 1..];
-                let op = chars[i];
                 if lhs.is_empty() {
                     // unary; handled above, should not be reached
                     continue;
                 }
-                let l = eval_expr(lhs)?;
-                let r = eval_expr(rhs)?;
-                return Ok(if op == '+' { l + r } else { l - r });
+                let l = eval_expr_depth(lhs, depth + 1)?;
+                let r = eval_expr_depth(rhs, depth + 1)?;
+                return Ok(if op == b'+' { l + r } else { l - r });
             }
             _ => {}
         }
     }
 
     // Multiplication/division — search right-to-left
-    depth = 0;
-    for i in (1..chars.len()).rev() {
-        match chars[i] {
-            ')' => depth += 1,
-            '(' => depth -= 1,
-            '*' | '/' if depth == 0 => {
+    paren_depth = 0;
+    for i in (1..bytes.len()).rev() {
+        match bytes[i] {
+            b')' => paren_depth += 1,
+            b'(' => paren_depth -= 1,
+            op @ (b'*' | b'/') if paren_depth == 0 => {
                 let lhs = &s[..i];
                 let rhs = &s[i + 1..];
-                let op = chars[i];
-                let l = eval_expr(lhs)?;
-                let r = eval_expr(rhs)?;
-                if op == '/' {
+                let l = eval_expr_depth(lhs, depth + 1)?;
+                let r = eval_expr_depth(rhs, depth + 1)?;
+                if op == b'/' {
                     if r == 0.0 {
                         return Err(QasmError::ExpressionError(format!(
                             "division by zero in '{}'",
@@ -97,7 +119,7 @@ fn eval_expr(raw: &str) -> Result<f64, QasmError> {
 
     // Parenthesised expression
     if s.starts_with('(') && s.ends_with(')') {
-        return eval_expr(&s[1..s.len() - 1]);
+        return eval_expr_depth(&s[1..s.len() - 1], depth + 1);
     }
 
     Err(QasmError::ExpressionError(s.to_string()))
@@ -425,8 +447,14 @@ fn parse_qubit_ref(
 /// quantum operations and `num_qubits` is the total size of the quantum
 /// register(s) declared.
 ///
-/// Only the first `qreg` declaration is used to determine `num_qubits`.
-/// Multiple `qreg` declarations are not supported (use concatenated indices).
+/// `num_qubits` is the sum of the sizes of all `qreg` declarations. Qubit
+/// indices are taken per register without an offset, so multiple `qreg`
+/// declarations are not supported (declare one register and use concatenated
+/// indices).
+///
+/// The input may be untrusted: angle expressions nested deeper than 256
+/// levels and registers larger than `u32::MAX` qubits are rejected with an
+/// error instead of exhausting the stack or aliasing qubit indices.
 pub fn qasm_to_gates(qasm: &str) -> Result<(Vec<Box<dyn GateOp>>, usize), QasmError> {
     let mut registers: HashMap<String, RegisterInfo> = HashMap::new();
     let mut gates: Vec<Box<dyn GateOp>> = Vec::new();
@@ -482,6 +510,16 @@ pub fn qasm_to_gates(qasm: &str) -> Result<(Vec<Box<dyn GateOp>>, usize), QasmEr
                 Token::Int(n) => *n,
                 _ => return Err(QasmError::parse(line_no, "expected register size")),
             };
+            if size > MAX_REGISTER_SIZE {
+                return Err(QasmError::parse(
+                    line_no,
+                    format!("qreg size {size} exceeds the maximum of {MAX_REGISTER_SIZE} qubits"),
+                ));
+            }
+            // Track total quantum register size
+            num_qubits = num_qubits.checked_add(size).ok_or_else(|| {
+                QasmError::parse(line_no, "total quantum register size overflows")
+            })?;
             registers.insert(
                 reg_name,
                 RegisterInfo {
@@ -489,8 +527,6 @@ pub fn qasm_to_gates(qasm: &str) -> Result<(Vec<Box<dyn GateOp>>, usize), QasmEr
                     is_classical: false,
                 },
             );
-            // Track total quantum register size
-            num_qubits += size;
             continue;
         }
 
@@ -544,8 +580,8 @@ pub fn qasm_to_gates(qasm: &str) -> Result<(Vec<Box<dyn GateOp>>, usize), QasmEr
         // expressions like `pi/2`, `2*pi`, etc., which contain operators that
         // the simple tokenizer doesn't handle.
 
-        let gate_name = match &tokens[0] {
-            Token::Ident(s) => s.to_lowercase(),
+        let raw_gate_name = match &tokens[0] {
+            Token::Ident(s) => s.as_str(),
             _ => {
                 return Err(QasmError::parse(
                     line_no,
@@ -553,6 +589,7 @@ pub fn qasm_to_gates(qasm: &str) -> Result<(Vec<Box<dyn GateOp>>, usize), QasmEr
                 ));
             }
         };
+        let gate_name = raw_gate_name.to_lowercase();
 
         // Extract params and qubit-arguments portion from the raw `stmt` string.
         // Strategy: find the gate name in stmt, then check if '(' follows.
@@ -561,8 +598,19 @@ pub fn qasm_to_gates(qasm: &str) -> Result<(Vec<Box<dyn GateOp>>, usize), QasmEr
         //   The qubit arguments start after the ')' (or after the gate name if no parens).
 
         let mut params: Vec<f64> = Vec::new();
-        // Find where the gate name ends in stmt (skip leading whitespace already trimmed)
-        let after_name = stmt[gate_name.len()..].trim_start();
+        // Find where the gate name ends in stmt (skip leading whitespace already
+        // trimmed). The tokenizer silently skips characters it does not know,
+        // so the identifier is not necessarily at the start of `stmt`; slicing
+        // by its length would then cut through a multi-byte character.
+        let after_name = stmt
+            .strip_prefix(raw_gate_name)
+            .ok_or_else(|| {
+                QasmError::parse(
+                    line_no,
+                    format!("unexpected characters before gate name '{raw_gate_name}'"),
+                )
+            })?
+            .trim_start();
 
         // `qubit_raw` is the slice of `stmt` starting at the qubit argument list
         let qubit_raw: &str = if after_name.starts_with('(') {
@@ -734,5 +782,51 @@ ccx q[0], q[1], q[2];
         assert_eq!(n, 3);
         assert_eq!(gates.len(), 1);
         assert_eq!(gates[0].name(), "Toffoli");
+    }
+
+    #[test]
+    fn test_eval_expr_rejects_deep_nesting() {
+        // 500 nested parens must be a clean error, not unbounded recursion.
+        let deep = format!("{}1{}", "(".repeat(500), ")".repeat(500));
+        assert!(eval_expr(&deep).is_err());
+        let ok = format!("1{}", "-1".repeat(64));
+        assert_eq!(eval_expr(&ok).expect("should evaluate"), 1.0 - 64.0);
+    }
+
+    #[test]
+    fn test_qasm_to_gates_rejects_deep_angle_expression() {
+        // The guard must hold through the public entry point, and a long
+        // additive chain (one recursion level per term) must be rejected too.
+        let nested = format!(
+            "OPENQASM 2.0;\nqreg q[1];\nrx({}pi{}) q[0];\n",
+            "(".repeat(100_000),
+            ")".repeat(100_000)
+        );
+        assert!(qasm_to_gates(&nested).is_err());
+        let chain = format!(
+            "OPENQASM 2.0;\nqreg q[1];\nrx(pi{}) q[0];\n",
+            "+1".repeat(100_000)
+        );
+        assert!(qasm_to_gates(&chain).is_err());
+    }
+
+    #[test]
+    fn test_non_ascii_input_is_an_error_not_a_panic() {
+        // Both used to slice `&str` at a non-character boundary and panic.
+        let in_expr = "OPENQASM 2.0;\nqreg q[1];\nrx(\u{e9}+1) q[0];\n";
+        assert!(qasm_to_gates(in_expr).is_err());
+        let before_name = "OPENQASM 2.0;\nqreg q[1];\n\u{e9}x q[0];\n";
+        assert!(qasm_to_gates(before_name).is_err());
+        assert!(eval_expr("\u{e9}*\u{e9}-\u{e9}/2").is_err());
+    }
+
+    #[test]
+    fn test_qreg_size_limits() {
+        // Larger than QubitId's u32 range: must be rejected instead of aliasing
+        // indices (or, on 32-bit targets, failing to tokenize as an integer).
+        let huge = "OPENQASM 2.0;\nqreg q[4294967296];\nh q[0];\n";
+        assert!(qasm_to_gates(huge).is_err());
+        let (_, n) = qasm_to_gates("OPENQASM 2.0;\nqreg a[3];\nqreg b[4];\n").expect("parse");
+        assert_eq!(n, 7);
     }
 }

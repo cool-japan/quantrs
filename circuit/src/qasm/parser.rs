@@ -112,6 +112,9 @@ enum Token {
 /// Lexer for tokenizing QASM input
 struct Lexer<'a> {
     input: &'a str,
+    /// Byte offset of the character after `current` (always on a character
+    /// boundary). A character index here made every step an O(n) scan, so
+    /// lexing was quadratic in the input length.
     position: usize,
     current: Option<char>,
 }
@@ -128,14 +131,16 @@ impl<'a> Lexer<'a> {
     }
 
     fn advance(&mut self) {
-        self.current = self.input.chars().nth(self.position);
-        if self.current.is_some() {
-            self.position += 1;
+        self.current = self.peek();
+        if let Some(ch) = self.current {
+            self.position += ch.len_utf8();
         }
     }
 
     fn peek(&self) -> Option<char> {
-        self.input.chars().nth(self.position)
+        self.input
+            .get(self.position..)
+            .and_then(|rest| rest.chars().next())
     }
 
     fn skip_whitespace(&mut self) {
@@ -430,13 +435,53 @@ impl<'a> Lexer<'a> {
     }
 }
 
+/// Maximum nesting depth accepted by [`QasmParser`].
+///
+/// Parenthesised sub-expressions, unary operators, call arguments, index
+/// expressions and nested statement bodies (`if`/`for`/`while`/gate bodies)
+/// count together. Deeper input is rejected with
+/// [`ParseError::InvalidSyntax`] instead of overflowing the stack.
+///
+/// Sized so that parsing input at the limit needs about half of a 2 MiB
+/// thread stack (the `std::thread` default) even in unoptimised builds.
+pub const MAX_NESTING_DEPTH: usize = 64;
+
+/// Maximum depth of a single expression tree accepted by [`QasmParser`].
+///
+/// A chain of left-associative binary operators (`a + b + c + …`) nests one
+/// level per operator; capping the depth keeps every later recursive walk of
+/// the AST (constant evaluation, validation, `Drop`) within a bounded stack —
+/// at the limit, under half of a 2 MiB thread stack even in unoptimised
+/// builds.
+pub const MAX_EXPRESSION_DEPTH: usize = 256;
+
 /// QASM parser
+///
+/// The input may be untrusted: nesting is limited by [`MAX_NESTING_DEPTH`]
+/// and expression trees by [`MAX_EXPRESSION_DEPTH`].
 pub struct QasmParser<'a> {
     lexer: Lexer<'a>,
     current_token: Token,
     /// Symbol table for tracking declarations
     symbols: HashMap<String, SymbolType>,
+    /// Current nesting depth (see [`MAX_NESTING_DEPTH`])
+    depth: usize,
 }
+
+/// Depth of an expression node whose deepest child has depth `child_depth`
+/// (leaves have depth 1), rejecting trees deeper than [`MAX_EXPRESSION_DEPTH`].
+fn expression_node_depth(child_depth: usize) -> Result<usize, ParseError> {
+    let depth = child_depth.saturating_add(1);
+    if depth > MAX_EXPRESSION_DEPTH {
+        return Err(ParseError::InvalidSyntax(format!(
+            "expression nested deeper than {MAX_EXPRESSION_DEPTH} levels"
+        )));
+    }
+    Ok(depth)
+}
+
+/// Map a token to the binary operator it denotes at one precedence level.
+type BinaryOperatorOf = fn(&Token) -> Option<BinaryOp>;
 
 #[derive(Debug, Clone)]
 enum SymbolType {
@@ -583,7 +628,25 @@ impl<'a> QasmParser<'a> {
             lexer,
             current_token,
             symbols: HashMap::new(),
+            depth: 0,
         })
+    }
+
+    /// Run `parse` one nesting level deeper, rejecting input nested beyond
+    /// [`MAX_NESTING_DEPTH`] before the recursion can exhaust the stack.
+    fn nested<T>(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> Result<T, ParseError>,
+    ) -> Result<T, ParseError> {
+        if self.depth >= MAX_NESTING_DEPTH {
+            return Err(ParseError::InvalidSyntax(format!(
+                "input nested deeper than {MAX_NESTING_DEPTH} levels"
+            )));
+        }
+        self.depth += 1;
+        let result = parse(self);
+        self.depth -= 1;
+        result
     }
 
     /// Parse a complete QASM program
@@ -890,7 +953,7 @@ impl<'a> QasmParser<'a> {
         let mut body = Vec::new();
 
         while self.current_token != Token::RightBrace {
-            body.push(self.parse_statement()?);
+            body.push(self.nested(Self::parse_statement)?);
         }
 
         self.expect_token(&Token::RightBrace)?;
@@ -1123,7 +1186,7 @@ impl<'a> QasmParser<'a> {
 
         self.expect_token(&Token::RightParen)?;
 
-        let statement = Box::new(self.parse_statement()?);
+        let statement = Box::new(self.nested(Self::parse_statement)?);
 
         Ok(QasmStatement::If(condition, statement))
     }
@@ -1161,7 +1224,7 @@ impl<'a> QasmParser<'a> {
 
         let mut body = Vec::new();
         while self.current_token != Token::RightBrace {
-            body.push(self.parse_statement()?);
+            body.push(self.nested(Self::parse_statement)?);
         }
 
         self.expect_token(&Token::RightBrace)?;
@@ -1186,7 +1249,7 @@ impl<'a> QasmParser<'a> {
 
         let mut body = Vec::new();
         while self.current_token != Token::RightBrace {
-            body.push(self.parse_statement()?);
+            body.push(self.nested(Self::parse_statement)?);
         }
 
         self.expect_token(&Token::RightBrace)?;
@@ -1517,148 +1580,113 @@ impl<'a> QasmParser<'a> {
     }
 
     fn parse_expression(&mut self) -> Result<Expression, ParseError> {
+        self.parse_expression_with_depth().map(|(expr, _)| expr)
+    }
+
+    /// Parse an expression together with the depth of its tree.
+    fn parse_expression_with_depth(&mut self) -> Result<(Expression, usize), ParseError> {
         self.parse_or_expression()
     }
 
-    fn parse_or_expression(&mut self) -> Result<Expression, ParseError> {
-        let mut left = self.parse_and_expression()?;
+    /// Parse one left-associative precedence level: `operand (op operand)*`.
+    ///
+    /// The chain is built iteratively, so it cannot overflow the stack here,
+    /// but it nests one tree level per operator: the depth is tracked and
+    /// capped at [`MAX_EXPRESSION_DEPTH`].
+    fn parse_binary_level(
+        &mut self,
+        operand: fn(&mut Self) -> Result<(Expression, usize), ParseError>,
+        operator_of: BinaryOperatorOf,
+    ) -> Result<(Expression, usize), ParseError> {
+        let (mut left, mut depth) = operand(self)?;
 
-        while self.current_token == Token::Or {
+        while let Some(op) = operator_of(&self.current_token) {
             self.advance()?;
-            let right = self.parse_and_expression()?;
-            left = Expression::Binary(BinaryOp::Or, Box::new(left), Box::new(right));
-        }
-
-        Ok(left)
-    }
-
-    fn parse_and_expression(&mut self) -> Result<Expression, ParseError> {
-        let mut left = self.parse_equality_expression()?;
-
-        while self.current_token == Token::And {
-            self.advance()?;
-            let right = self.parse_equality_expression()?;
-            left = Expression::Binary(BinaryOp::And, Box::new(left), Box::new(right));
-        }
-
-        Ok(left)
-    }
-
-    fn parse_equality_expression(&mut self) -> Result<Expression, ParseError> {
-        let mut left = self.parse_relational_expression()?;
-
-        loop {
-            let op = match &self.current_token {
-                Token::Eq => BinaryOp::Eq,
-                Token::Ne => BinaryOp::Ne,
-                _ => break,
-            };
-            self.advance()?;
-
-            let right = self.parse_relational_expression()?;
+            let (right, right_depth) = operand(self)?;
+            depth = expression_node_depth(depth.max(right_depth))?;
             left = Expression::Binary(op, Box::new(left), Box::new(right));
         }
 
-        Ok(left)
+        Ok((left, depth))
     }
 
-    fn parse_relational_expression(&mut self) -> Result<Expression, ParseError> {
-        let mut left = self.parse_additive_expression()?;
-
-        loop {
-            let op = match &self.current_token {
-                Token::Lt => BinaryOp::Lt,
-                Token::Le => BinaryOp::Le,
-                Token::Gt => BinaryOp::Gt,
-                Token::Ge => BinaryOp::Ge,
-                _ => break,
-            };
-            self.advance()?;
-
-            let right = self.parse_additive_expression()?;
-            left = Expression::Binary(op, Box::new(left), Box::new(right));
-        }
-
-        Ok(left)
+    fn parse_or_expression(&mut self) -> Result<(Expression, usize), ParseError> {
+        self.parse_binary_level(Self::parse_and_expression, |token| match token {
+            Token::Or => Some(BinaryOp::Or),
+            _ => None,
+        })
     }
 
-    fn parse_additive_expression(&mut self) -> Result<Expression, ParseError> {
-        let mut left = self.parse_multiplicative_expression()?;
-
-        loop {
-            let op = match &self.current_token {
-                Token::Plus => BinaryOp::Add,
-                Token::Minus => BinaryOp::Sub,
-                _ => break,
-            };
-            self.advance()?;
-
-            let right = self.parse_multiplicative_expression()?;
-            left = Expression::Binary(op, Box::new(left), Box::new(right));
-        }
-
-        Ok(left)
+    fn parse_and_expression(&mut self) -> Result<(Expression, usize), ParseError> {
+        self.parse_binary_level(Self::parse_equality_expression, |token| match token {
+            Token::And => Some(BinaryOp::And),
+            _ => None,
+        })
     }
 
-    fn parse_multiplicative_expression(&mut self) -> Result<Expression, ParseError> {
-        let mut left = self.parse_unary_expression()?;
-
-        loop {
-            let op = match &self.current_token {
-                Token::Star => BinaryOp::Mul,
-                Token::Slash => BinaryOp::Div,
-                Token::Percent => BinaryOp::Mod,
-                _ => break,
-            };
-            self.advance()?;
-
-            let right = self.parse_unary_expression()?;
-            left = Expression::Binary(op, Box::new(left), Box::new(right));
-        }
-
-        Ok(left)
+    fn parse_equality_expression(&mut self) -> Result<(Expression, usize), ParseError> {
+        self.parse_binary_level(Self::parse_relational_expression, |token| match token {
+            Token::Eq => Some(BinaryOp::Eq),
+            Token::Ne => Some(BinaryOp::Ne),
+            _ => None,
+        })
     }
 
-    fn parse_unary_expression(&mut self) -> Result<Expression, ParseError> {
-        match &self.current_token {
-            Token::Minus => {
-                self.advance()?;
-                Ok(Expression::Unary(
-                    UnaryOp::Neg,
-                    Box::new(self.parse_unary_expression()?),
-                ))
-            }
-            Token::Not => {
-                self.advance()?;
-                Ok(Expression::Unary(
-                    UnaryOp::Not,
-                    Box::new(self.parse_unary_expression()?),
-                ))
-            }
-            Token::BitNot => {
-                self.advance()?;
-                Ok(Expression::Unary(
-                    UnaryOp::BitNot,
-                    Box::new(self.parse_unary_expression()?),
-                ))
-            }
-            _ => self.parse_postfix_expression(),
-        }
+    fn parse_relational_expression(&mut self) -> Result<(Expression, usize), ParseError> {
+        self.parse_binary_level(Self::parse_additive_expression, |token| match token {
+            Token::Lt => Some(BinaryOp::Lt),
+            Token::Le => Some(BinaryOp::Le),
+            Token::Gt => Some(BinaryOp::Gt),
+            Token::Ge => Some(BinaryOp::Ge),
+            _ => None,
+        })
     }
 
-    fn parse_postfix_expression(&mut self) -> Result<Expression, ParseError> {
-        let mut expr = self.parse_primary_expression()?;
+    fn parse_additive_expression(&mut self) -> Result<(Expression, usize), ParseError> {
+        self.parse_binary_level(Self::parse_multiplicative_expression, |token| match token {
+            Token::Plus => Some(BinaryOp::Add),
+            Token::Minus => Some(BinaryOp::Sub),
+            _ => None,
+        })
+    }
+
+    fn parse_multiplicative_expression(&mut self) -> Result<(Expression, usize), ParseError> {
+        self.parse_binary_level(Self::parse_unary_expression, |token| match token {
+            Token::Star => Some(BinaryOp::Mul),
+            Token::Slash => Some(BinaryOp::Div),
+            Token::Percent => Some(BinaryOp::Mod),
+            _ => None,
+        })
+    }
+
+    fn parse_unary_expression(&mut self) -> Result<(Expression, usize), ParseError> {
+        let op = match &self.current_token {
+            Token::Minus => UnaryOp::Neg,
+            Token::Not => UnaryOp::Not,
+            Token::BitNot => UnaryOp::BitNot,
+            _ => return self.parse_postfix_expression(),
+        };
+        self.advance()?;
+
+        let (operand, operand_depth) = self.nested(Self::parse_unary_expression)?;
+        let depth = expression_node_depth(operand_depth)?;
+        Ok((Expression::Unary(op, Box::new(operand)), depth))
+    }
+
+    fn parse_postfix_expression(&mut self) -> Result<(Expression, usize), ParseError> {
+        let (mut expr, mut depth) = self.parse_primary_expression()?;
 
         loop {
             match &self.current_token {
                 Token::LeftBracket => {
                     self.advance()?;
-                    let index = self.parse_expression()?;
+                    let (index, index_depth) = self.nested(Self::parse_expression_with_depth)?;
                     self.expect_token(&Token::RightBracket)?;
 
                     match expr {
                         Expression::Variable(name) => {
                             expr = Expression::Index(name, Box::new(index));
+                            depth = expression_node_depth(index_depth)?;
                         }
                         _ => {
                             return Err(ParseError::InvalidSyntax(
@@ -1671,9 +1699,12 @@ impl<'a> QasmParser<'a> {
                     // Function call
                     self.advance()?;
                     let mut args = Vec::new();
+                    let mut args_depth = 0;
 
                     while self.current_token != Token::RightParen {
-                        args.push(self.parse_expression()?);
+                        let (arg, arg_depth) = self.nested(Self::parse_expression_with_depth)?;
+                        args_depth = args_depth.max(arg_depth);
+                        args.push(arg);
                         if self.current_token == Token::Comma {
                             self.advance()?;
                         }
@@ -1684,6 +1715,7 @@ impl<'a> QasmParser<'a> {
                     match expr {
                         Expression::Variable(name) => {
                             expr = Expression::Function(name, args);
+                            depth = expression_node_depth(args_depth)?;
                         }
                         _ => {
                             return Err(ParseError::InvalidSyntax(
@@ -1696,53 +1728,43 @@ impl<'a> QasmParser<'a> {
             }
         }
 
-        Ok(expr)
+        Ok((expr, depth))
     }
 
-    fn parse_primary_expression(&mut self) -> Result<Expression, ParseError> {
-        match &self.current_token {
-            Token::Integer(n) => {
-                let value = *n;
-                self.advance()?;
-                Ok(Expression::Literal(Literal::Integer(value)))
-            }
-            Token::Float(f) => {
-                let value = *f;
-                self.advance()?;
-                Ok(Expression::Literal(Literal::Float(value)))
-            }
-            Token::String(s) => {
-                let value = s.clone();
-                self.advance()?;
-                Ok(Expression::Literal(Literal::String(value)))
-            }
-            Token::Identifier(s) => {
-                let name = s.clone();
-                self.advance()?;
-
-                // Check for special constants
-                match name.as_str() {
-                    "pi" => Ok(Expression::Literal(Literal::Pi)),
-                    "e" => Ok(Expression::Literal(Literal::Euler)),
-                    "tau" => Ok(Expression::Literal(Literal::Tau)),
-                    _ => Ok(Expression::Variable(name)),
-                }
-            }
+    fn parse_primary_expression(&mut self) -> Result<(Expression, usize), ParseError> {
+        let leaf = match &self.current_token {
+            Token::Integer(n) => Expression::Literal(Literal::Integer(*n)),
+            Token::Float(f) => Expression::Literal(Literal::Float(*f)),
+            Token::String(s) => Expression::Literal(Literal::String(s.clone())),
+            // Check for special constants
+            Token::Identifier(s) => match s.as_str() {
+                "pi" => Expression::Literal(Literal::Pi),
+                "e" => Expression::Literal(Literal::Euler),
+                "tau" => Expression::Literal(Literal::Tau),
+                _ => Expression::Variable(s.clone()),
+            },
             Token::LeftParen => {
                 self.advance()?;
-                let expr = self.parse_expression()?;
+                let inner = self.nested(Self::parse_expression_with_depth)?;
                 self.expect_token(&Token::RightParen)?;
-                Ok(expr)
+                return Ok(inner);
             }
-            _ => Err(ParseError::UnexpectedToken(format!(
-                "{:?}",
-                self.current_token
-            ))),
-        }
+            _ => {
+                return Err(ParseError::UnexpectedToken(format!(
+                    "{:?}",
+                    self.current_token
+                )))
+            }
+        };
+        self.advance()?;
+        Ok((leaf, 1))
     }
 
     fn parse_condition(&mut self) -> Result<Condition, ParseError> {
-        let left = self.parse_expression()?;
+        // The operands are parsed below the equality/relational precedence
+        // levels: a full expression would consume the comparison operator
+        // itself and leave none for the condition.
+        let (left, _) = self.parse_additive_expression()?;
 
         let op = match &self.current_token {
             Token::Eq => ComparisonOp::Eq,
@@ -1760,7 +1782,7 @@ impl<'a> QasmParser<'a> {
         };
         self.advance()?;
 
-        let right = self.parse_expression()?;
+        let (right, _) = self.parse_additive_expression()?;
 
         Ok(Condition { left, op, right })
     }

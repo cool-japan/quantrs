@@ -18,6 +18,6 @@ pub mod wire;
 
 pub use device::{
     DeviceError, PennyLaneCircuit, PennyLaneObservable, PennyLaneOperation, PennyLaneResult,
-    QuantRS2Device,
+    QuantRS2Device, MAX_DEVICE_WIRES,
 };
 pub use wire::WireMap;

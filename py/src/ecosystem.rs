@@ -127,6 +127,12 @@ pub fn qasm_to_circuit_ops(qasm: &str) -> PyResult<(Vec<GateOp>, usize)> {
 ///           ]
 ///         }
 ///
+/// max_wires : int, optional
+///     Reject circuits on more wires than this (default and largest accepted
+///     value: 32 on 64-bit platforms). A circuit on ``n`` wires allocates
+///     ``2**n`` amplitudes (64 GiB at 32 wires), so services executing
+///     untrusted payloads should set a lower bound.
+///
 /// Returns
 /// -------
 /// str
@@ -138,13 +144,12 @@ pub fn qasm_to_circuit_ops(qasm: &str) -> PyResult<(Vec<GateOp>, usize)> {
 /// Raises
 /// ------
 /// ValueError
-///     If the JSON is malformed or the circuit contains unsupported operations.
+///     If the JSON is malformed, the circuit contains unsupported operations,
+///     or it uses more wires than allowed.
 #[pyfunction]
-pub fn execute_pennylane_circuit(json_input: &str) -> PyResult<String> {
-    use quantrs2_sim::pennylane::QuantRS2Device;
-
-    let device = QuantRS2Device::new();
-    device
+#[pyo3(signature = (json_input, max_wires = None))]
+pub fn execute_pennylane_circuit(json_input: &str, max_wires: Option<usize>) -> PyResult<String> {
+    pennylane_device(max_wires)
         .execute_json(json_input)
         .map_err(|e| PyValueError::new_err(e.to_string()))
 }
@@ -155,6 +160,11 @@ pub fn execute_pennylane_circuit(json_input: &str) -> PyResult<String> {
 /// ----------
 /// json_input : str
 ///     PennyLane device JSON payload.
+/// max_wires : int, optional
+///     Reject circuits on more wires than this (default and largest accepted
+///     value: 32 on 64-bit platforms). A circuit on ``n`` wires allocates
+///     ``2**n`` amplitudes (64 GiB at 32 wires), so services executing
+///     untrusted payloads should set a lower bound.
 ///
 /// Returns
 /// -------
@@ -168,16 +178,18 @@ pub fn execute_pennylane_circuit(json_input: &str) -> PyResult<String> {
 /// Raises
 /// ------
 /// ValueError
-///     If the JSON is malformed or the circuit contains unsupported operations.
+///     If the JSON is malformed, the circuit contains unsupported operations,
+///     or it uses more wires than allowed.
 #[pyfunction]
+#[pyo3(signature = (json_input, max_wires = None))]
 pub fn execute_pennylane_circuit_dict(
     py: Python<'_>,
     json_input: &str,
+    max_wires: Option<usize>,
 ) -> PyResult<Py<pyo3::types::PyDict>> {
     use pyo3::types::PyDict;
-    use quantrs2_sim::pennylane::QuantRS2Device;
 
-    let device = QuantRS2Device::new();
+    let device = pennylane_device(max_wires);
     let circuit: quantrs2_sim::pennylane::PennyLaneCircuit = serde_json::from_str(json_input)
         .map_err(|e| PyValueError::new_err(format!("JSON parse error: {e}")))?;
 
@@ -192,6 +204,15 @@ pub fn execute_pennylane_circuit_dict(
     d.set_item("expval", result.expval)?;
 
     Ok(d.into())
+}
+
+/// The PennyLane device, with its wire limit lowered to `max_wires` if given.
+fn pennylane_device(max_wires: Option<usize>) -> quantrs2_sim::pennylane::QuantRS2Device {
+    let device = quantrs2_sim::pennylane::QuantRS2Device::new();
+    match max_wires {
+        Some(max_wires) => device.with_max_wires(max_wires),
+        None => device,
+    }
 }
 
 // ─── module registration ─────────────────────────────────────────────────────

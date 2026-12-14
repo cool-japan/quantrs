@@ -10,11 +10,11 @@
 //!
 //! Status of the decomposition:
 //! * The global phase `φ` is computed exactly (best Hilbert–Schmidt phase alignment
-//!   between the reconstruction and `U`); see [`CartanDecomposer::compute_global_phase`].
+//!   between the reconstruction and `U`); see `CartanDecomposer::compute_global_phase`.
 //! * The single-qubit gates are recovered **exactly for separable inputs**
-//!   (`U = A ⊗ B`); see [`CartanDecomposer::compute_local_gates`].
+//!   (`U = A ⊗ B`); see `CartanDecomposer::compute_local_gates`.
 //! * DEFERRED: the interaction-coefficient extraction
-//!   ([`CartanDecomposer::extract_coefficients`] / [`CartanDecomposer::diagonalize_symmetric`])
+//!   (`CartanDecomposer::extract_coefficients` / `CartanDecomposer::diagonalize_symmetric`)
 //!   and the general entangling local-gate recovery are still approximate. A fully
 //!   robust implementation needs a simultaneous real-orthogonal diagonalisation of the
 //!   complex-symmetric magic-basis form `Uₘᵀ Uₘ` (whose eigenvalues are `e^{2iθ_k}`),

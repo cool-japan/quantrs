@@ -5,8 +5,8 @@
 //! gate translation, topology mapping, and performance analysis.
 //!
 //! The public configuration/result types live here; the migration pipeline
-//! itself ([`CircuitMigrationEngine`]) lives in [`engine`], and the internal
-//! circuit-analysis types it uses live in [`analysis`].
+//! itself ([`CircuitMigrationEngine`]) lives in `engine`, and the internal
+//! circuit-analysis types it uses live in `analysis`.
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;

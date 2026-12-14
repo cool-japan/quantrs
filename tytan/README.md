@@ -6,12 +6,20 @@
 
 QuantRS2-Tytan is a comprehensive, high-performance quantum annealing library for the QuantRS2 framework. Inspired by the Python [Tytan](https://github.com/tytansdk/tytan) library, it provides powerful tools for formulating and solving quantum optimization problems with state-of-the-art performance.
 
+## Version 0.2.2
+
+Released: 2026-12-14
+
+- **Problem DSL limits**: nesting (parentheses, index expressions, nested array values) is limited to `MAX_DSL_NESTING_DEPTH` (64) and expression trees to `MAX_DSL_EXPRESSION_DEPTH` (256); long `+`/`-` sums and `*`-only products that would nest deeper are built as balanced trees, so long objectives and constraints still parse, while too-deep chains with `/` are rejected.
+- SciRS2 upgraded to v0.6.6.
+- crates.io category changed from `science` to `science::quantum-computing`.
+
 ## Version 0.2.1
 
 Released: 2026-08-30
 
 - **GPU benchmark honesty**: removed fabricated GPU specs (`8192 MB`/`64 CU`/`1500 MHz`) and a fake `1 ms` latency figure; benchmarking now reports the stub backend's real (zeroed) `DeviceInfo` and real measured kernel latency.
-- SciRS2 upgraded to v0.6.6.
+- SciRS2 upgraded to v0.6.5.
 
 ## Version 0.2.0
 
@@ -79,10 +87,10 @@ Add to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-quantrs2-tytan = "0.2.1"
+quantrs2-tytan = "0.2.2"
 
 # Optional features
-# quantrs2-tytan = { version = "0.2.1", features = ["gpu", "dwave", "scirs"] }
+# quantrs2-tytan = { version = "0.2.2", features = ["gpu", "dwave", "scirs"] }
 ```
 
 ### Basic Example
@@ -290,27 +298,28 @@ fn constrained_problem() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Available Features
 
+No features are enabled by default (`default = []`).
+
 ### Core Features
-- `parallel`: Multi-threading support (enabled by default)
-- `gpu`: GPU-accelerated samplers using OpenCL/CUDA
-- `dwave`: Symbolic math and D-Wave quantum hardware support
+- `parallel`: Compatibility flag (not enabled by default) that gates parallel code paths, e.g. in the simulated annealing sampler, which use `scirs2_core::parallel_ops`
+- `gpu`: OpenCL-based GPU samplers (via the `ocl` crate); needs a system OpenCL library, see [With GPU Support](#with-gpu-support)
+- `dwave`: Symbolic math (pure-Rust `quantrs2-symengine-pure`, no system libraries) and D-Wave support
 
 ### Performance Features
-- `scirs`: High-performance computing with SciRS2 libraries (leverages `scirs2_core::parallel_ops` and sparse matrix operations)
-- `advanced_optimization`: State-of-the-art optimization algorithms
-- `gpu_accelerated`: Full GPU acceleration pipeline
-- `simd`: SIMD optimizations for CPU operations
+- `scirs`: SciRS2 linear algebra and clustering (`scirs2-linalg`, `scirs2-cluster`)
+- `advanced_optimization`: Enables `scirs`
+- `gpu_accelerated`: Enables `gpu` and `scirs`
+- `simd`: SIMD feature flag; it only gates the scalar fallback of the SIMD evaluation path in `performance_optimization.rs`
 
 ### Cloud & Hardware Features
-- `ibm_quantum`: IBM Quantum hardware backend support
-- `azure_quantum`: Azure Quantum hardware backend support
-- `amazon_braket`: Amazon Braket hardware backend support
+Each of these gates the real REST client in the matching `sampler/hardware/` sampler (HTTPS job submission and polling). Without the feature, the sampler falls back to a local placeholder simulation.
+- `ibm_quantum`: Submits the QUBO as a job to the IBM Quantum Runtime REST API (needs an API token)
+- `azure_quantum`: Submits the QUBO to an Azure Quantum workspace (needs subscription ID, resource group and workspace name)
+- `amazon_braket`: Submits the QUBO as an Amazon Braket quantum task (needs an S3 bucket for results)
 
 ### Analysis Features
-- `clustering`: Solution clustering and pattern analysis
+- `clustering`: Solution clustering via `scirs2-cluster`
 - `plotters`: Visualization tools for results and convergence
-- `ml`: Machine learning integration
-- `benchmark`: Performance benchmarking tools
 
 ## Documentation
 
@@ -348,21 +357,14 @@ cargo build --release --all-features
 cargo build --release --features gpu,gpu_accelerated
 ```
 
-### Building with SymEngine (for symbolic math)
+The `gpu` feature uses the `ocl` crate, which links the system OpenCL library:
+- macOS: the OpenCL framework (ships with the OS).
+- Linux: an OpenCL ICD loader at build time (Debian/Ubuntu: `ocl-icd-opencl-dev`; without it linking fails with `cannot find -lOpenCL`), plus an OpenCL driver at run time (a GPU vendor ICD, or the CPU implementation `pocl-opencl-icd`).
 
-On macOS:
-```bash
-brew install symengine gmp mpfr
-export SYMENGINE_DIR=$(brew --prefix symengine)
-export GMP_DIR=$(brew --prefix gmp)
-export MPFR_DIR=$(brew --prefix mpfr)
-export BINDGEN_EXTRA_CLANG_ARGS="-I$(brew --prefix symengine)/include -I$(brew --prefix gmp)/include -I$(brew --prefix mpfr)/include"
-cargo build --features dwave
-```
+### Symbolic Math (`dwave` feature)
 
-On Linux:
+The `dwave` feature is pure Rust (`quantrs2-symengine-pure`). It needs no SymEngine, GMP, MPFR or bindgen/libclang installation:
 ```bash
-sudo apt-get install libsymengine-dev libgmp-dev libmpfr-dev
 cargo build --features dwave
 ```
 

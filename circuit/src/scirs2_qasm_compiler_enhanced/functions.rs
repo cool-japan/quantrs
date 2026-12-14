@@ -49,4 +49,41 @@ mod tests {
         assert!(config.enable_ml_optimization);
         assert!(config.enable_semantic_analysis);
     }
+    #[test]
+    fn test_qasm3_parser_rejects_hostile_input() {
+        use super::super::types::{Qasm3Parser, MAX_GATE_DECL_NESTING, MAX_QUBIT_DECL_SIZE};
+        // Parsed on a thread with std's default 2 MiB stack: unguarded
+        // recursion over 100 000 nested gate declarations overflows it.
+        let outcome = std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(|| {
+                let parse = |src: &str| Qasm3Parser::new(src).parse_program().is_ok();
+                let nested_gates = |depth: usize| {
+                    format!(
+                        "OPENQASM 3.0;\n{}h q;\n{}",
+                        "gate g q {\n".repeat(depth),
+                        "}\n".repeat(depth)
+                    )
+                };
+                let half = MAX_QUBIT_DECL_SIZE / 2;
+                let long_name = "q".repeat(1 << 20);
+                [
+                    !parse("OPENQASM 3.0;\nqubit[1000000000] q;\n"),
+                    parse(&format!("OPENQASM 3.0;\nqubit[{MAX_QUBIT_DECL_SIZE}] q;\n")),
+                    // The limit is a total over all declarations.
+                    !parse(&format!(
+                        "OPENQASM 3.0;\nqubit[{half}] a;\nqubit[{half}] b;\nqubit[1] c;\n"
+                    )),
+                    // Long names cannot multiply the per-qubit cost.
+                    !parse(&format!("OPENQASM 3.0;\nqubit[1024] {long_name};\n")),
+                    !parse("OPENQASM 3.0;\nh q[18446744073709551615];\n"),
+                    !parse(&nested_gates(100_000)),
+                    parse(&nested_gates(MAX_GATE_DECL_NESTING)),
+                ]
+            })
+            .expect("spawn parser thread")
+            .join()
+            .expect("parser thread panicked");
+        assert_eq!(outcome, [true; 7]);
+    }
 }

@@ -352,7 +352,7 @@ impl CloudClient {
     ///
     /// Validates that an API token is present, then queries the platform for its available
     /// devices. Live device enumeration requires a network backend which is not linked into
-    /// this crate, so [`Self::load_devices`] currently returns an honest error rather than
+    /// this crate, so `Self::load_devices` currently returns an honest error rather than
     /// fabricating a hardcoded device list.
     pub fn connect(&mut self) -> QuantRS2Result<()> {
         if self.config.api_token.is_empty() {

@@ -1028,7 +1028,7 @@ impl FidelityEstimator {
     ///
     /// Computes the product of the per-operation fidelities looked up in
     /// `calibration`: every gate contributes its calibrated gate fidelity and
-    /// (when [`Self::consider_spam_errors`] is set) every qubit touched by the
+    /// (when `Self::consider_spam_errors` is set) every qubit touched by the
     /// circuit contributes its readout fidelity. This is the standard
     /// independent-error circuit-fidelity model `F ≈ Π_g F_g · Π_q F_readout(q)`.
     ///
@@ -1356,10 +1356,10 @@ impl PulseOptimizer {
     /// Generate an optimized, time-sampled in-phase pulse envelope for a
     /// single-qubit gate from its device calibration.
     ///
-    /// The envelope is sampled at [`Self::sample_rate`] (GHz) over the gate's
+    /// The envelope is sampled at `Self::sample_rate` (GHz) over the gate's
     /// calibrated duration using the calibrated [`PulseShape`], scaled by the
-    /// calibrated drive amplitude and clipped to [`Self::max_amplitude`]. When
-    /// [`Self::use_drag`] is set and the shape carries a DRAG `beta`, the DRAG
+    /// calibrated drive amplitude and clipped to `Self::max_amplitude`. When
+    /// `Self::use_drag` is set and the shape carries a DRAG `beta`, the DRAG
     /// quadrature derivative is folded into the in-phase samples via its
     /// envelope-derivative correction.
     ///

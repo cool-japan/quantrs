@@ -6,13 +6,21 @@
 
 QuantRS2-Core is the foundational library of the [QuantRS2](https://github.com/cool-japan/quantrs) quantum computing framework, providing a comprehensive suite of quantum computing primitives, algorithms, and optimizations that power the entire ecosystem.
 
+## Version 0.2.2 (2026-12-14)
+
+- **Rz / CRZ / ParametricRotationZ convention documented**: `RotationZ`, `CRZ` and `ParametricRotationZ` now document the IBM/Qiskit/OpenQASM 3 convention adopted in 0.2.1, `Rz(θ) = diag(e^{-iθ/2}, e^{+iθ/2})`, with regression tests for GitHub issue #32 (Rz(π/2) equals S, and P(λ) equals Rz(λ), up to a global phase).
+- **Python `__version__` fixed**: the native `quantrs2.core` module now takes its version from `CARGO_PKG_VERSION`, and the `quantrs2_core` Python package reports the release version (it previously reported `0.1.0-alpha.5`).
+- Intra-doc link fixes so `cargo doc` builds with `-D warnings`.
+- SciRS2 upgraded to v0.6.6.
+- crates.io category changed from `science` to `science::quantum-computing`.
+
 ## Version 0.2.1 (2026-08-30)
 
 - **Rz / CRZ / ParametricRotationZ sign convention fixed** (behaviour change): now follows the IBM/Qiskit/OpenQASM-3 standard `Rz(λ) = diag(e^{-iλ/2}, e^{+iλ/2})`, correcting `decompose_u_gate` / ZYZ reconstruction and internal-simulator vs OpenQASM-export disagreement.
 - **Platform capability detection**: `detect_platform_capabilities`/`detect_simd_capabilities` now wire in `scirs2_core::simd_ops::PlatformCapabilities::detect()`, with runtime AVX2/AVX512/NEON probing.
 - **Batch gate execution performance**: `apply_gate_sequence_batch` caches compiled matrices for fixed (non-parameterized) gates per-sequence.
 - **wgpu 30 compatibility fix** in `gpu/specialized_kernels.rs`.
-- SciRS2 upgraded to v0.6.6.
+- SciRS2 upgraded to v0.6.5.
 
 ## Version 0.2.0 PRODUCTION READY (2026-06-06)
 

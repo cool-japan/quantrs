@@ -6,10 +6,19 @@
 
 QuantRS2-Circuit is the comprehensive quantum circuit construction and optimization engine of the [QuantRS2](https://github.com/cool-japan/quantrs) quantum computing framework, providing advanced circuit representation, analysis, optimization, and compilation capabilities for quantum computing applications.
 
+## Version 0.2.2 (2026-12-14)
+
+- **OpenQASM 2.0 import hardening**: angle expressions are evaluated with a 256-level nesting limit; the evaluator no longer panics on non-ASCII input; register sizes above `u32::MAX` and overflowing register totals are rejected. The `qasm_to_gates` documentation now states that `num_qubits` is the sum of all `qreg` sizes.
+- **OpenQASM 3.0 parser limits**: nesting is limited to `MAX_NESTING_DEPTH` (64) and expression trees to `MAX_EXPRESSION_DEPTH` (256), so operator chains of more than 256 operands are now rejected; the lexer is now linear-time; `if`/`while` conditions with comparison operators now parse (previously no condition could be parsed).
+- **Enhanced QASM compiler `Qasm3Parser`** (defence in depth): `qubit` declarations beyond `MAX_QUBIT_DECL_SIZE` (65 536) qubits or 16 MiB of generated names, `gate` declarations nested deeper than `MAX_GATE_DECL_NESTING` (64) and overflowing qubit indices are rejected.
+- Unused `pest` / `pest_derive` dependencies removed (they pulled `psm`, which compiles C and assembly, into the default build).
+- SciRS2 upgraded to v0.6.6.
+- crates.io category changed from `science` to `science::quantum-computing`.
+
 ## Version 0.2.1 (2026-08-30)
 
 - **QASM3 `const`-expression register sizes**: `qubit[n]` / `bit[n]` declarations now resolve `n` from a previously declared `const` expression (literals including `pi`/`tau`/`euler`, variable lookups, full binary/unary/function arithmetic) instead of only integer literals.
-- SciRS2 upgraded to v0.6.6.
+- SciRS2 upgraded to v0.6.5.
 
 ## Version 0.2.0 (2026-06-06)
 

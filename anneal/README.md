@@ -6,6 +6,14 @@
 
 QuantRS2-Anneal is the premier quantum annealing module of the [QuantRS2](https://github.com/cool-japan/quantrs) quantum computing framework, providing comprehensive support for quantum annealing, optimization problems, and quantum-inspired algorithms.
 
+## Version 0.2.2
+
+Released: 2026-12-14
+
+- SciRS2 upgraded to v0.6.6.
+- crates.io category changed from `science` to `science::quantum-computing`.
+- Dependency updates and documentation link fixes.
+
 ## Version 0.2.0
 
 Released: 2026-06-06

@@ -6,7 +6,7 @@
 
 **Unified facade for QuantRS2: simplified quantum computing in Rust**
 
-**Version 0.2.2** — In development — 132 public items
+**Version 0.2.2** (2026-12-14) — 132 public items
 
 The `quantrs2` facade crate provides a unified entry point to the entire QuantRS2 quantum computing framework. It offers hierarchical preludes, comprehensive system management, and developer utilities—all with zero runtime overhead.
 
@@ -90,7 +90,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `device` | Hardware backends and device interfaces | `quantrs2-device`, `circuit` |
 | `ml` | Quantum machine learning algorithms | `quantrs2-ml`, `sim`, `anneal` |
 | `tytan` | TYTAN quantum annealing integration | `quantrs2-tytan`, `anneal` |
-| `symengine` | Symbolic computation with SymEngine | `quantrs2-symengine` |
+| `symengine` | Pure-Rust symbolic computation | `quantrs2-symengine-pure` |
 | `full` | All features enabled | All of the above |
 
 ## Module Structure
@@ -823,7 +823,7 @@ diagnostics::validate_or_panic();
 - `quantrs2-device`: Hardware/device connectors and scheduling — https://github.com/cool-japan/quantrs/tree/master/device
 - `quantrs2-ml`: Quantum machine learning utilities — https://github.com/cool-japan/quantrs/tree/master/ml
 - `quantrs2-tytan`: High-level annealing interface inspired by TYTAN — https://github.com/cool-japan/quantrs/tree/master/tytan
-- `quantrs2-symengine`: Symbolic computation bindings — https://github.com/cool-japan/quantrs/tree/master/quantrs2-symengine
+- `quantrs2-symengine-pure`: Pure-Rust symbolic computation — https://github.com/cool-japan/quantrs/tree/master/quantrs2-symengine-pure
 
 ## License
 

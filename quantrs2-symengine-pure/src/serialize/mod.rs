@@ -94,19 +94,14 @@ pub fn to_bytes(expr: &Expression) -> SymEngineResult<Vec<u8>> {
 /// # Errors
 /// Returns error if deserialization or parsing fails.
 pub fn from_bytes(bytes: &[u8]) -> SymEngineResult<Expression> {
-    if bytes.len() < 4 {
-        return Err(SymEngineError::parse("buffer too short for expression"));
-    }
+    let len = read_u32(bytes, 0)
+        .ok_or_else(|| SymEngineError::parse("buffer too short for expression"))?;
+    let data = bytes
+        .get(4..)
+        .and_then(|rest| rest.get(..len))
+        .ok_or_else(|| SymEngineError::parse("buffer too short for expression data"))?;
 
-    let len = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
-
-    if bytes.len() < 4 + len {
-        return Err(SymEngineError::parse(
-            "buffer too short for expression data",
-        ));
-    }
-
-    let repr = std::str::from_utf8(&bytes[4..4 + len])
+    let repr = std::str::from_utf8(data)
         .map_err(|e| SymEngineError::parse(format!("invalid UTF-8: {e}")))?;
 
     // Parse the representation
@@ -159,31 +154,42 @@ pub fn from_bytes_many(bytes: &[u8]) -> SymEngineResult<Vec<Expression>> {
 
     let count = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
     let mut offset = 4;
-    let mut exprs = Vec::with_capacity(count);
+    // The count is untrusted: reserve no more than the buffer can hold.
+    let mut exprs = Vec::with_capacity(count.min(max_encoded_items(bytes, offset)));
 
     for _ in 0..count {
-        if offset + 4 > bytes.len() {
-            return Err(SymEngineError::parse("unexpected end of buffer"));
-        }
-
-        let len = u32::from_le_bytes([
-            bytes[offset],
-            bytes[offset + 1],
-            bytes[offset + 2],
-            bytes[offset + 3],
-        ]) as usize;
-
-        let total_size = 4 + len;
-        if offset + total_size > bytes.len() {
-            return Err(SymEngineError::parse("unexpected end of buffer"));
-        }
-
-        let expr = from_bytes(&bytes[offset..offset + total_size])?;
+        let (expr, next) = read_expression(bytes, offset)?;
         exprs.push(expr);
-        offset += total_size;
+        offset = next;
     }
 
     Ok(exprs)
+}
+
+/// Read a little-endian `u32` length or count at `offset`.
+fn read_u32(bytes: &[u8], offset: usize) -> Option<usize> {
+    let end = offset.checked_add(4)?;
+    let word: [u8; 4] = bytes.get(offset..end)?.try_into().ok()?;
+    usize::try_from(u32::from_le_bytes(word)).ok()
+}
+
+/// Upper bound on the number of encoded expressions after `offset`: each
+/// takes at least its 4-byte length prefix.
+const fn max_encoded_items(bytes: &[u8], offset: usize) -> usize {
+    bytes.len().saturating_sub(offset) / 4
+}
+
+/// Decode the length-prefixed expression at `offset`, returning it with the
+/// offset just past it.
+fn read_expression(bytes: &[u8], offset: usize) -> SymEngineResult<(Expression, usize)> {
+    let len =
+        read_u32(bytes, offset).ok_or_else(|| SymEngineError::parse("unexpected end of buffer"))?;
+    let end = len
+        .checked_add(4)
+        .and_then(|size| offset.checked_add(size))
+        .filter(|&end| end <= bytes.len())
+        .ok_or_else(|| SymEngineError::parse("unexpected end of buffer"))?;
+    Ok((from_bytes(&bytes[offset..end])?, end))
 }
 
 // =========================================================================
@@ -239,30 +245,18 @@ pub fn matrix_from_bytes(bytes: &[u8]) -> SymEngineResult<SymbolicMatrix> {
 
     let rows = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
     let cols = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
+    let count = rows
+        .checked_mul(cols)
+        .ok_or_else(|| SymEngineError::parse("matrix dimensions overflow"))?;
 
     let mut offset = 8;
-    let mut elements = Vec::with_capacity(rows * cols);
+    // The dimensions are untrusted: reserve no more than the buffer can hold.
+    let mut elements = Vec::with_capacity(count.min(max_encoded_items(bytes, offset)));
 
-    for _ in 0..(rows * cols) {
-        if offset + 4 > bytes.len() {
-            return Err(SymEngineError::parse("unexpected end of buffer"));
-        }
-
-        let len = u32::from_le_bytes([
-            bytes[offset],
-            bytes[offset + 1],
-            bytes[offset + 2],
-            bytes[offset + 3],
-        ]) as usize;
-
-        let total_size = 4 + len;
-        if offset + total_size > bytes.len() {
-            return Err(SymEngineError::parse("unexpected end of buffer"));
-        }
-
-        let expr = from_bytes(&bytes[offset..offset + total_size])?;
+    for _ in 0..count {
+        let (expr, next) = read_expression(bytes, offset)?;
         elements.push(expr);
-        offset += total_size;
+        offset = next;
     }
 
     SymbolicMatrix::from_flat(elements, rows, cols)

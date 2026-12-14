@@ -1393,7 +1393,7 @@ const fn size_category_for(size: usize) -> &'static str {
 ///
 /// For every requested problem size, builds the industry's real benchmark
 /// suite ([`super::create_benchmark_suite`]), converts each problem to a real
-/// QUBO model, actually solves it with [`UnifiedSolverFactory::solve_classical`]
+/// QUBO model, actually solves it with `UnifiedSolverFactory::solve_classical`
 /// (classical simulated annealing over the real `IsingModel`), and records the
 /// true elapsed solve time, the problem's own [`OptimizationProblem::evaluate_solution`]
 /// objective value, and its real [`OptimizationProblem::is_feasible`]

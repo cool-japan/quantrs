@@ -780,7 +780,7 @@ struct LabeledTensor {
 /// [`calculate_greedy_contraction_path`]). Any tensors left uncontracted by the
 /// path are folded together via outer products.
 ///
-/// This performs the real contraction arithmetic via [`contract_pair_multi`];
+/// This performs the real contraction arithmetic via `contract_pair_multi`;
 /// it no longer returns an arbitrary existing tensor.
 pub fn contract_network_along_path(
     tensors: &mut HashMap<usize, Tensor>,

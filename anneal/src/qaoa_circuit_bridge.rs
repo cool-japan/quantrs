@@ -336,7 +336,7 @@ impl QaoaCircuitBridge {
     /// rotation angle of `parameter_value · coefficient`. `GateOp` is immutable,
     /// so we genuinely rebuild every referenced rotation gate (`RX`/`RY`/`RZ`)
     /// in place with the new angle, preserving the rotation axis and target
-    /// qubit. After this call [`extract_qaoa_parameters`] reads back the values
+    /// qubit. After this call [`Self::extract_qaoa_parameters`] reads back the values
     /// just written (modulo the coefficient), so the update is real and
     /// verifiable — not a no-op.
     pub fn update_circuit_parameters(

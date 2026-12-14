@@ -7,7 +7,8 @@ use crate::stabilizer::StabilizerGate;
 
 use std::collections::HashMap;
 
-use super::functions::parse_instruction;
+use super::limits::StimParseLimits;
+use super::text_parser::parse_stim_text;
 
 /// Pauli operator type
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,81 +37,39 @@ impl StimCircuit {
             metadata: Vec::new(),
         }
     }
-    /// Add an instruction
+    /// Add an instruction.
+    ///
+    /// `num_qubits` grows to cover every qubit the instruction (or, for
+    /// `REPEAT`, its body) acts on.
     pub fn add_instruction(&mut self, instruction: StimInstruction) {
-        match &instruction {
-            StimInstruction::SingleQubitGate { qubit, .. } => {
-                self.num_qubits = self.num_qubits.max(*qubit + 1);
-            }
-            StimInstruction::TwoQubitGate {
-                control, target, ..
-            } => {
-                self.num_qubits = self.num_qubits.max(*control + 1).max(*target + 1);
-            }
-            StimInstruction::Measure { qubits, .. } | StimInstruction::Reset { qubits } => {
-                if let Some(&max_qubit) = qubits.iter().max() {
-                    self.num_qubits = self.num_qubits.max(max_qubit + 1);
-                }
-            }
-            _ => {}
-        }
+        self.num_qubits = self.num_qubits.max(instruction.qubit_bound());
         self.instructions.push(instruction);
     }
-    /// Parse from Stim format string
+    /// Parse from Stim format string, enforcing the default limits.
+    ///
+    /// See [`StimParseLimits`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for malformed input — unknown instructions, invalid
+    /// arguments or probabilities, unbalanced `REPEAT` blocks — and for input
+    /// exceeding the default limits.
     pub fn from_str(s: &str) -> Result<Self> {
-        let mut circuit = Self::new();
-        let mut lines_iter = s.lines().enumerate().peekable();
-        while let Some((line_num, line)) = lines_iter.next() {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            if let Some(stripped) = line.strip_prefix('#') {
-                circuit.metadata.push(stripped.trim().to_string());
-                circuit.add_instruction(StimInstruction::Comment(stripped.trim().to_string()));
-                continue;
-            }
-            // Detect REPEAT blocks: `REPEAT N {` starts a multi-line block.
-            let upper = line.to_uppercase();
-            if upper.starts_with("REPEAT") {
-                let parts: Vec<&str> = line.split_whitespace().collect();
-                let count = parts
-                    .get(1)
-                    .and_then(|s| s.trim_end_matches('{').trim().parse::<usize>().ok())
-                    .unwrap_or(1);
-                // Collect body lines until the matching `}`.
-                let mut body_lines: Vec<String> = Vec::new();
-                for (_, body_line) in lines_iter.by_ref() {
-                    let bline = body_line.trim();
-                    if bline == "}" {
-                        break;
-                    }
-                    body_lines.push(bline.to_string());
-                }
-                let body_str = body_lines.join("\n");
-                let inner = Self::from_str(&body_str)?;
-                circuit.add_instruction(StimInstruction::Repeat {
-                    count,
-                    instructions: inner.instructions,
-                });
-                continue;
-            }
-            // Closing brace lines are consumed inside REPEAT handling above; skip any stray ones.
-            if line == "}" {
-                continue;
-            }
-            match parse_instruction(line) {
-                Ok(instruction) => circuit.add_instruction(instruction),
-                Err(e) => {
-                    return Err(SimulatorError::InvalidOperation(format!(
-                        "Line {}: {}",
-                        line_num + 1,
-                        e
-                    )));
-                }
-            }
-        }
-        Ok(circuit)
+        Self::from_str_with_limits(s, &StimParseLimits::default())
+    }
+    /// Parse from Stim format string, enforcing `limits`.
+    ///
+    /// Each line holds one instruction; `REPEAT <count> {` opens a block
+    /// that the matching `}` closes, and blocks nest. Text after `#` is a
+    /// comment; whole-line comments outside blocks are also kept in
+    /// [`StimCircuit::metadata`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for malformed input, and
+    /// [`SimulatorError::InvalidInput`] for input exceeding `limits`.
+    pub fn from_str_with_limits(s: &str, limits: &StimParseLimits) -> Result<Self> {
+        parse_stim_text(s, limits)
     }
     /// Get all gates (excluding measurements, resets, comments)
     pub fn gates(&self) -> Vec<StabilizerGate> {
@@ -152,7 +111,19 @@ impl StimCircuit {
     /// Convert to Stim format string
     pub fn to_stim_string(&self) -> String {
         let mut output = String::new();
-        for instruction in &self.instructions {
+        // An explicit stack instead of recursion: REPEAT blocks of circuits
+        // built in code may nest arbitrarily deep.
+        let mut blocks = vec![self.instructions.iter()];
+        while let Some(block) = blocks.last_mut() {
+            let Some(instruction) = block.next() else {
+                blocks.pop();
+                if !blocks.is_empty() {
+                    output.push_str(&STIM_INDENT.repeat(blocks.len() - 1));
+                    output.push_str("}\n");
+                }
+                continue;
+            };
+            output.push_str(&STIM_INDENT.repeat(blocks.len() - 1));
             match instruction {
                 StimInstruction::SingleQubitGate { gate_type, qubit } => {
                     let gate_name = match gate_type {
@@ -407,10 +378,7 @@ impl StimCircuit {
                     instructions,
                 } => {
                     output.push_str(&format!("REPEAT {} {{\n", count));
-                    for inst in instructions {
-                        output.push_str("  # nested instruction\n");
-                    }
-                    output.push_str("}\n");
+                    blocks.push(instructions.iter());
                 }
             }
         }
@@ -450,6 +418,8 @@ impl StimCircuit {
         }
     }
 }
+/// Indentation of one `REPEAT` nesting level in [`StimCircuit::to_stim_string`].
+const STIM_INDENT: &str = "    ";
 /// Pauli target for correlated errors
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PauliTarget {
@@ -568,6 +538,98 @@ pub enum StimInstruction {
         instructions: Vec<StimInstruction>,
     },
 }
+impl StimInstruction {
+    /// One more than the largest qubit index this instruction acts on,
+    /// including the body of a `REPEAT` block (0 if it acts on none).
+    pub(super) fn qubit_bound(&self) -> usize {
+        let mut bound = 0;
+        // Iterative walk: REPEAT blocks may nest arbitrarily deep.
+        let mut pending = vec![self];
+        while let Some(instruction) = pending.pop() {
+            match instruction {
+                Self::Repeat { instructions, .. } => pending.extend(instructions),
+                other => bound = bound.max(other.own_qubit_bound()),
+            }
+        }
+        bound
+    }
+    /// [`Self::qubit_bound`] for one instruction, ignoring `REPEAT` bodies.
+    fn own_qubit_bound(&self) -> usize {
+        let after = |qubit: usize| qubit.saturating_add(1);
+        let max_of = |qubits: &[usize]| qubits.iter().copied().max().map_or(0, after);
+        let max_of_pairs = |pairs: &[(usize, usize)]| {
+            pairs
+                .iter()
+                .map(|&(first, second)| first.max(second))
+                .max()
+                .map_or(0, after)
+        };
+        match self {
+            Self::SingleQubitGate { qubit, .. } => after(*qubit),
+            Self::TwoQubitGate {
+                control, target, ..
+            } => after((*control).max(*target)),
+            Self::Measure { qubits, .. }
+            | Self::Reset { qubits }
+            | Self::MeasureReset { qubits, .. }
+            | Self::Depolarize1 { qubits, .. }
+            | Self::XError { qubits, .. }
+            | Self::YError { qubits, .. }
+            | Self::ZError { qubits, .. }
+            | Self::PauliChannel1 { qubits, .. } => max_of(qubits),
+            Self::Depolarize2 { qubit_pairs, .. } | Self::PauliChannel2 { qubit_pairs, .. } => {
+                max_of_pairs(qubit_pairs)
+            }
+            Self::CorrelatedError { targets, .. } | Self::ElseCorrelatedError { targets, .. } => {
+                targets
+                    .iter()
+                    .map(|target| target.qubit)
+                    .max()
+                    .map_or(0, after)
+            }
+            // QUBIT_COORDS is metadata: its parenthesised argument is not a
+            // qubit the circuit acts on.
+            Self::Comment(_)
+            | Self::Tick
+            | Self::Detector { .. }
+            | Self::ObservableInclude { .. }
+            | Self::ShiftCoords { .. }
+            | Self::QubitCoords { .. }
+            | Self::Repeat { .. } => 0,
+        }
+    }
+    /// Number of targets this instruction carries (qubits, both qubits of
+    /// each pair, record and Pauli targets, coordinates); `REPEAT` bodies are
+    /// not included.
+    pub(super) fn target_count(&self) -> usize {
+        match self {
+            Self::SingleQubitGate { .. } => 1,
+            Self::TwoQubitGate { .. } => 2,
+            Self::Measure { qubits, .. }
+            | Self::Reset { qubits }
+            | Self::MeasureReset { qubits, .. }
+            | Self::Depolarize1 { qubits, .. }
+            | Self::XError { qubits, .. }
+            | Self::YError { qubits, .. }
+            | Self::ZError { qubits, .. }
+            | Self::PauliChannel1 { qubits, .. } => qubits.len(),
+            Self::Depolarize2 { qubit_pairs, .. } | Self::PauliChannel2 { qubit_pairs, .. } => {
+                qubit_pairs.len().saturating_mul(2)
+            }
+            Self::CorrelatedError { targets, .. } | Self::ElseCorrelatedError { targets, .. } => {
+                targets.len()
+            }
+            Self::Detector {
+                coordinates,
+                record_targets,
+            } => coordinates.len().saturating_add(record_targets.len()),
+            Self::ObservableInclude { record_targets, .. } => record_targets.len(),
+            Self::ShiftCoords { shifts } => shifts.len(),
+            Self::QubitCoords { coordinates, .. } => coordinates.len(),
+            Self::Comment(_) | Self::Tick | Self::Repeat { .. } => 0,
+        }
+    }
+}
 /// Single-qubit Clifford gate types
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SingleQubitGateType {
@@ -640,4 +702,20 @@ pub(super) enum ErrorType {
     X,
     Y,
     Z,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_stim_input_resource_bounds() {
+        // H 10000000 used to imply a 10_000_001-qubit circuit and a ~400 TB
+        // 4n² tableau allocation downstream; REPEAT usize::MAX used to run
+        // effectively forever.
+        assert!(StimCircuit::from_str("H 10000000").is_err());
+        assert!(StimCircuit::from_str("REPEAT 18446744073709551615 { H 0 }").is_err());
+        // Inputs within the bounds still parse.
+        assert!(StimCircuit::from_str("REPEAT 2 {\nREPEAT 3 {\nH 0\n}\n}\n").is_ok());
+    }
 }

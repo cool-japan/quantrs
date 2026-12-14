@@ -109,7 +109,7 @@ For detailed documentation and examples, visit: https://docs.quantrs2.com
 from .quantrs2_core import *
 
 # Package metadata
-__version__ = "0.1.0-alpha.5"
+__version__ = "0.2.2"
 __author__ = "QuantRS2 Team"
 __description__ = "Python bindings for QuantRS2-Core quantum computing framework"
 __license__ = "Apache-2.0"

@@ -18,8 +18,19 @@
 
 use crate::error::{Result, SimulatorError};
 use crate::stim_executor::{DetectorRecord, ObservableRecord, StimExecutor};
-use crate::stim_parser::{PauliTarget, PauliType, StimCircuit, StimInstruction};
+use crate::stim_parser::{
+    PauliTarget, PauliType, StimCircuit, StimInstruction, MAX_STIM_OBSERVABLES,
+};
 use std::collections::{HashMap, HashSet};
+
+/// Detector indices accepted by [`DetectorErrorModel::from_dem_string`] must
+/// be below this value.
+///
+/// [`DetectorErrorModel::sample`] allocates one entry per detector up to the
+/// largest index, so an unbounded index (`D9223372036854775806`) would request
+/// an arbitrarily large allocation. Observable indices are bounded by
+/// [`MAX_STIM_OBSERVABLES`].
+pub const MAX_DEM_DETECTORS: usize = 1 << 24;
 
 /// Type of a forced single-qubit error
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -277,24 +288,14 @@ impl DetectorErrorModel {
         clean_detectors: &[bool],
         clean_observables: &[bool],
     ) -> Result<DEMError> {
-        // Create a modified circuit with the error applied deterministically
-        let mut modified_circuit = circuit.clone();
-
-        // Find the error instruction and modify it to have probability 1.0
-        // Actually, we need to inject a deterministic error at this point
-        // For simplicity, we'll run the circuit with the error forced on
-
-        // This is a simplified analysis - in practice, we'd trace error propagation
-        // For now, we'll use Monte Carlo sampling with forced error
-
-        let mut detector_targets = Vec::new();
-        let mut observable_targets = Vec::new();
-
-        // Run circuit with forced error
+        // This is a simplified analysis: it does not propagate the error, so
+        // the entry has no detector or observable targets. Full error
+        // propagation requires running the stabilizer simulation with the
+        // error injected. (It used to clone the circuit and allocate an
+        // unused executor -- a `4·n²` tableau -- for every error site.)
         // Note: force_error is available on DetectorErrorModel for callers who need it.
-        // This analysis returns a simplified DEM entry; full error propagation requires
-        // running the stabilizer simulation with the error injected.
-        let mut executor = StimExecutor::from_circuit(circuit);
+        let detector_targets = Vec::new();
+        let observable_targets = Vec::new();
 
         Ok(DEMError {
             probability,
@@ -421,6 +422,12 @@ impl DetectorErrorModel {
     }
 
     /// Parse a DEM from string
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for malformed `error(p)` lines, probabilities outside
+    /// `[0, 1]`, and detector or observable indices at or above
+    /// [`MAX_DEM_DETECTORS`] or [`MAX_STIM_OBSERVABLES`].
     pub fn from_dem_string(s: &str) -> Result<Self> {
         let mut num_detectors = 0;
         let mut num_observables = 0;
@@ -454,6 +461,13 @@ impl DetectorErrorModel {
                 let probability = prob_str.parse::<f64>().map_err(|_| {
                     SimulatorError::InvalidOperation(format!("Invalid probability: {}", prob_str))
                 })?;
+                // NaN is not contained in any range.
+                if !(0.0..=1.0).contains(&probability) {
+                    return Err(SimulatorError::InvalidOperation(format!(
+                        "Invalid probability {}: must be between 0 and 1",
+                        prob_str
+                    )));
+                }
 
                 let mut detector_targets = Vec::new();
                 let mut observable_targets = Vec::new();
@@ -462,18 +476,29 @@ impl DetectorErrorModel {
                 let targets_str = rest.split('#').next().unwrap_or(rest);
                 for token in targets_str.split_whitespace() {
                     if let Some(stripped) = token.strip_prefix('D') {
-                        let idx = stripped.parse::<usize>().map_err(|_| {
-                            SimulatorError::InvalidOperation(format!("Invalid detector: {}", token))
-                        })?;
+                        let idx = stripped
+                            .parse::<usize>()
+                            .ok()
+                            .filter(|&idx| idx < MAX_DEM_DETECTORS)
+                            .ok_or_else(|| {
+                                SimulatorError::InvalidOperation(format!(
+                                    "Invalid detector: {} (indices must be below {})",
+                                    token, MAX_DEM_DETECTORS
+                                ))
+                            })?;
                         detector_targets.push(idx);
                         num_detectors = num_detectors.max(idx + 1);
                     } else if let Some(stripped) = token.strip_prefix('L') {
-                        let idx = stripped.parse::<usize>().map_err(|_| {
-                            SimulatorError::InvalidOperation(format!(
-                                "Invalid observable: {}",
-                                token
-                            ))
-                        })?;
+                        let idx = stripped
+                            .parse::<usize>()
+                            .ok()
+                            .filter(|&idx| idx < MAX_STIM_OBSERVABLES)
+                            .ok_or_else(|| {
+                                SimulatorError::InvalidOperation(format!(
+                                    "Invalid observable: {} (indices must be below {})",
+                                    token, MAX_STIM_OBSERVABLES
+                                ))
+                            })?;
                         observable_targets.push(idx);
                         num_observables = num_observables.max(idx + 1);
                     }
@@ -508,7 +533,14 @@ impl DetectorErrorModel {
         let mut observable_flips = vec![false; self.num_observables];
 
         for error in &self.errors {
-            if rng.random_bool(error.probability.min(1.0)) {
+            // Merged probabilities can exceed 1, and models built in code may
+            // hold anything; `random_bool` panics outside [0, 1].
+            let probability = if error.probability.is_nan() {
+                0.0
+            } else {
+                error.probability.clamp(0.0, 1.0)
+            };
+            if rng.random_bool(probability) {
                 // This error occurred - flip affected detectors/observables
                 for &det in &error.detector_targets {
                     if det < detector_flips.len() {

@@ -1,5 +1,12 @@
 # quantrs2-py Roadmap
 
+## v0.2.2 (released 2026-12-14)
+
+- [x] **pyo3 0.30.1** (from 0.29.0); Python classes extracted by value opt in with `#[pyclass(from_py_object)]`.
+- [x] **`abi3-py39` stable ABI**; minimum supported Python is now 3.9 (`requires-python = ">=3.9"`, previously 3.8).
+- [x] **`__version__` fix**: the Python packages now report the release version instead of the stale `0.1.2`; the native `quantrs2.core` module takes it from `CARGO_PKG_VERSION`.
+- [x] **`max_wires=None` keyword** on `execute_pennylane_circuit` / `execute_pennylane_circuit_dict` to lower the PennyLane device wire limit for untrusted payloads.
+
 ## v0.2.0 (released 2026-06-06)
 
 - [x] **Quantum Error Correction bindings** (`py::qec`): `PyRotatedSurfaceCode`, `PyMwpmSurfaceDecoder`, `PyUnionFindDecoder`, `PyPauliFrame`.

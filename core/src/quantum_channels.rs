@@ -876,7 +876,7 @@ impl ProcessTomography {
     /// Given input density matrices `ρ_k` and the measured outputs
     /// `ρ'_k = Λ(ρ_k)`, the channel is determined by its Choi matrix `J`. Using
     /// the *column-stacking* Choi convention of this module (the same one used by
-    /// [`QuantumChannel::kraus_to_choi`]), the action of the channel is linear in
+    /// `QuantumChannel::kraus_to_choi`), the action of the channel is linear in
     /// the entries of `J`:
     ///
     /// ```text

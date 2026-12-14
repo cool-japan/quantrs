@@ -600,7 +600,7 @@ impl TensorNetwork {
     /// boundary bonds are dimension 1), so contracting the chain reproduces the
     /// original full tensor (up to the truncation error).
     ///
-    /// Uses a complex one-sided Jacobi SVD (see [`Self::complex_svd`]) since the
+    /// Uses a complex one-sided Jacobi SVD (see `Self::complex_svd`) since the
     /// SciRS2 LAPACK SVD currently exposes only the real-valued path.
     ///
     /// Note: the network must contract to a single tensor whose open legs are the

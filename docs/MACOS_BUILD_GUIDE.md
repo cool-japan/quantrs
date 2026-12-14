@@ -1,103 +1,60 @@
-# macOS Build and Testing Guide
+# Building and Testing QuantRS2 on macOS
 
-This document provides platform-specific information for building and testing QuantRS2 on macOS systems.
+This document covers platform-specific information for building and testing QuantRS2 on macOS (verified on Apple Silicon). A default build is pure Rust; nothing has to be installed beyond the Rust toolchain and the Xcode command line tools.
+
+## Prerequisites
+
+- Rust toolchain, version 1.86.0 or newer (`rust-version` in the root `Cargo.toml`), e.g. via [rustup](https://rustup.rs).
+- Xcode command line tools (C compiler and linker): `xcode-select --install`.
+
+No SymEngine, GMP, MPFR, libclang or OpenBLAS installation is needed. The C SymEngine bindings are gone; symbolic maths uses the pure-Rust `quantrs2-symengine-pure` (facade feature `symengine`, also used by the `dwave` feature of `quantrs2-tytan`).
 
 ## Build Configuration
 
-QuantRS2 includes macOS-specific build configurations to handle C++ library linking and dependencies:
+Several `build.rs` files contain macOS-specific settings:
 
-### C++ Standard Library
+- `sim/build.rs` links the `Accelerate` framework and `c++` on macOS.
+- `core/build.rs` links `c++` on macOS.
+- `circuit/build.rs`, `tytan/build.rs` and `examples/build.rs` set a `CXXFLAGS` environment variable.
 
-On macOS, the project automatically configures the build system to use `libc++` instead of `libstdc++` through `build.rs` files. This resolves linking issues commonly encountered with dependencies that require C++ standard library support (such as SymEngine).
+Both libraries ship with macOS, so nothing has to be installed. No QuantRS2 code calls into Accelerate or C++ (there are no `extern "C"` blocks or `#[link]` attributes in the crates); these directives are leftovers from the earlier C SymEngine/OpenBLAS era and are harmless.
 
-### Accelerate Framework
+## Testing
 
-The simulator components automatically link against Apple's Accelerate framework on macOS for optimized BLAS/LAPACK operations.
+On 2026-12-14, on macOS (Apple Silicon), both of the following passed:
 
-## Testing Strategy
-
-Due to platform-specific dependencies and optional features, the recommended testing approach varies:
-
-### Recommended Test Commands
-
-#### Basic Functionality (Core Features)
 ```bash
-cargo test --no-default-features --features "parallel"
+cargo nextest run --workspace                  # default features: 5,545 passed, 73 skipped
+cargo nextest run --workspace --all-features   # all features:     5,810 passed, 74 skipped
 ```
 
-#### Standard Development Testing
-```bash
-cargo test --features "parallel,scirs,plotters"
-```
+`--all-features` is therefore supported on macOS.
 
-#### Extended Feature Testing (without problematic dependencies)
-```bash
-cargo test --features "parallel,scirs,plotters,clustering,advanced_optimization"
-```
+### Optional features
 
-### Features to Avoid in Testing
-
-#### --all-features Flag
-**❌ NOT RECOMMENDED:**
-```bash
-cargo test --all-features  # Avoid this on macOS
-```
-
-**Reason:** The `--all-features` flag enables the `dwave` feature, which depends on SymEngine with C++ linking requirements that may cause build failures on some macOS configurations.
-
-#### Individual Problematic Features
-
-- **`dwave`**: Requires SymEngine with C++ standard library linking
-- **`gpu`**: May fail tests on systems without compatible GPU hardware
+- **`dwave`** (`quantrs2-tytan`): pure Rust (uses `quantrs2-symengine-pure`); no C++ toolchain setup.
+- **`gpu`** (`quantrs2-tytan`): uses the `ocl` crate and links the OpenCL framework, which ships with macOS. Tests that need a compatible GPU may fail on systems without one.
+- **Python bindings** (`quantrs2-py`, and the `python` feature of `quantrs2-core`; pyo3 with `abi3-py39`): need a Python 3.9 or newer interpreter at build time. Wheels are built with maturin (`py/pyproject.toml`).
 
 ## Troubleshooting
 
-### Common Issues
-
-1. **SymEngine/C++ Linking Errors**
-   - **Symptom:** `ld: library 'stdc++' not found`
-   - **Solution:** Use recommended test commands that exclude the `dwave` feature
-
-2. **GPU Test Failures**
-   - **Symptom:** GPU-related tests fail with hardware errors
-   - **Solution:** This is expected on systems without compatible GPU hardware
-
-3. **Build Warnings**
-   - All build warnings have been eliminated from the standard configuration
-   - If you encounter warnings, ensure you're using a clean build: `cargo clean && cargo test`
-
-### Platform-Specific Dependencies
-
-The following system dependencies may be required:
-
-- **OpenBLAS**: Automatically handled through Homebrew paths
-- **Accelerate Framework**: Automatically linked on macOS
-- **symengine**: Only required for `dwave` feature (optional)
+1. **GPU test failures:** expected on systems without compatible GPU hardware or OpenCL support.
+2. **`no Python 3.x interpreter found` (from the `pyo3-ffi` build script):** install Python 3.9 or newer, or build without the Python bindings (e.g. skip `quantrs2-py` and the `python` feature).
+3. **Stale build artifacts:** try `cargo clean` and rebuild.
 
 ## CI/CD Considerations
 
-For continuous integration on macOS:
-
-1. Use the recommended test commands
-2. Avoid `--all-features` flag
-3. Consider testing feature combinations separately:
-   ```bash
-   cargo test --features "parallel"
-   cargo test --features "parallel,scirs"
-   cargo test --features "parallel,plotters"
-   ```
+For continuous integration on macOS, run the same commands as above (`cargo nextest run --workspace`, optionally with `--all-features`; requires cargo-nextest).
 
 ## Performance Notes
 
-- The Accelerate framework provides optimized linear algebra operations
-- GPU features require compatible hardware and drivers
-- SciRS2 integration provides additional performance optimizations when enabled
+- GPU features require compatible hardware and drivers.
+- SciRS2 integration provides additional performance optimizations when enabled.
 
 ## Getting Help
 
 If you encounter platform-specific build issues:
 
-1. Ensure you're using the recommended test commands
-2. Check that system dependencies are properly installed
-3. Verify that Xcode command line tools are installed: `xcode-select --install`
-4. For SymEngine-related issues, consider using features that don't require the `dwave` dependency
+1. Verify that the Xcode command line tools are installed: `xcode-select --install`.
+2. Verify the Rust toolchain meets the minimum version above.
+3. Open an issue with the full build log.

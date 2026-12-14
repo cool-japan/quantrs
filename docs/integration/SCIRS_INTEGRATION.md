@@ -129,33 +129,18 @@ The integration uses feature flags to allow users to opt-in to specific capabili
 
 ## Dependency Management
 
-To avoid version conflicts, SciRS2 dependencies are all optional and versioned. We've excluded scirs2-cluster due to compatibility issues with symengine:
+To avoid version conflicts, SciRS2 dependencies are all optional and use workspace-managed versions. In `tytan/Cargo.toml`:
 
 ```toml
-# SciRS2 dependencies for performance optimization
-scirs2-core = { version = "0.1.2", optional = true }
-scirs2-linalg = { version = "0.1.2", optional = true }
-scirs2-optimize = { version = "0.1.2", optional = true }
-# Excluded due to dependency conflicts with symengine
-# scirs2-cluster = { version = "0.1.2", optional = true }
+scirs2-linalg = { workspace = true, optional = true }
+scirs2-cluster = { workspace = true, optional = true }
 ```
 
-### Dependency Conflict Resolution
+### Former Dependency Conflict (resolved)
 
-We've encountered a dependency conflict between `symengine-sys` and `scirs2-cluster`:
+Earlier, `scirs2-cluster` was excluded because the C SymEngine bindings crate (`symengine-sys`, later `quantrs2-symengine-sys`) and `scirs2-cluster` required incompatible versions of `clang-sys`. That crate no longer exists in the workspace: it was replaced by the pure-Rust `quantrs2-symengine-pure`, so the conflict is gone.
 
-1. **Issue**: Both packages have transitive dependencies on different, incompatible versions of `clang-sys`:
-   - `symengine-sys` requires `clang-sys v0.28.0`
-   - `scirs2-cluster` requires `clang-sys v1.x`
-
-2. **Resolution**:
-   - Excluded `scirs2-cluster` from dependencies
-   - Implemented a simpler fallback clustering algorithm for the `clustering` feature
-   - Retained compatibility with core SciRS2 components that don't conflict
-
-3. **Future Solutions**:
-   - Monitor for updated versions of `symengine` that might resolve conflicts
-   - Consider creating a compatibility layer using isolated processes if advanced clustering remains necessary
+`scirs2-cluster` is now an optional dependency of `quantrs2-tytan`, enabled by the `scirs` and `clustering` features.
 
 ## Performance Expectations
 

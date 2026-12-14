@@ -788,7 +788,7 @@ impl HybridOptimizer {
     /// `SASampler`/`GASampler`/hardware-backed `Sampler`) on `qubo_matrix` to
     /// obtain quantum/annealing samples, then refines each returned sample
     /// with classical local search. Variables are named `x0`, `x1`, ...
-    /// matching [`Self::compute_energy`]'s convention.
+    /// matching `Self::compute_energy`'s convention.
     pub fn iterative_refinement<S: Sampler>(
         &mut self,
         sampler: &S,

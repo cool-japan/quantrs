@@ -6,6 +6,15 @@ Pure Rust symbolic mathematics library for quantum computing. 333 public APIs, 0
 [![Documentation](https://docs.rs/quantrs2-symengine-pure/badge.svg)](https://docs.rs/quantrs2-symengine-pure)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/cool-japan/quantrs)
 
+## Version 0.2.2
+
+Released: 2026-12-14
+
+- **Parser limits**: `parser::parse` limits nesting to `MAX_NESTING_DEPTH` (64) and expression trees to `MAX_EXPRESSION_DEPTH` (256); long `+`/`-` chains and `*`-only chains are built as balanced trees so they still parse, while other too-deep chains (e.g. long ones with `/`) are rejected.
+- **Bounded allocations in `serialize`**: `from_bytes_many` and `matrix_from_bytes` no longer reserve capacity from untrusted counts and check lengths and dimensions without overflow.
+- SciRS2 upgraded to v0.6.6.
+- crates.io category changed from `science` to `science::quantum-computing`.
+
 ## Overview
 
 `quantrs2-symengine-pure` provides symbolic computation capabilities for the QuantRS2 quantum computing framework. Unlike C++-based alternatives, this crate is implemented entirely in Rust, ensuring portability and seamless integration with the Rust ecosystem.

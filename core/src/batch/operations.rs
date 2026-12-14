@@ -405,8 +405,8 @@ fn compile_two_qubit_matrix(gate: &dyn GateOp) -> QuantRS2Result<[Complex64; 16]
 /// Apply multiple gates to a batch using SciRS2 batch operations.
 ///
 /// Common fixed (non-parameterized) gates — Hadamard, Paulis, S/T, CNOT, CZ,
-/// SWAP, … — are *detected by name* (see [`is_fixed_single_qubit_gate`] /
-/// [`is_fixed_two_qubit_gate`]) and their compiled matrices are cached for the
+/// SWAP, … — are *detected by name* (see `is_fixed_single_qubit_gate` /
+/// `is_fixed_two_qubit_gate`) and their compiled matrices are cached for the
 /// duration of the sequence. Repeated-gate patterns such as CNOT chains or
 /// Hadamard layers therefore compile their matrix exactly once instead of on
 /// every occurrence. Parameterized gates (RX/RY/RZ/U/…) are recompiled per call,
